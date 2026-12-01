@@ -825,6 +825,14 @@ metadata:
 spec:
   clusterSets:
   - demo-cluster-set
+  # Tolerate the OCM health taints so a temporary cluster outage does not evict
+  # the cluster from the decisions (the mesh addon would treat that as
+  # membership removal). See stolostron/multicluster-mesh-addon#291.
+  tolerations:
+  - key: cluster.open-cluster-management.io/unreachable
+    operator: Exists
+  - key: cluster.open-cluster-management.io/unavailable
+    operator: Exists
 ---
 apiVersion: cluster.open-cluster-management.io/v1beta2
 kind: ManagedClusterSetBinding
@@ -842,6 +850,14 @@ metadata:
 spec:
   clusterSets:
   - demo-cluster-set
+  # Tolerate the OCM health taints so a temporary cluster outage does not evict
+  # the cluster from the decisions (the mesh addon would treat that as
+  # membership removal). See stolostron/multicluster-mesh-addon#291.
+  tolerations:
+  - key: cluster.open-cluster-management.io/unreachable
+    operator: Exists
+  - key: cluster.open-cluster-management.io/unavailable
+    operator: Exists
 EOF
 
   local namespace placement elapsed selected decided expected
