@@ -18,11 +18,12 @@ const friendlyReasons: Record<string, string> = {
   MissingProductClaim: 'Missing Product Claim',
   NoClustersSelected: 'No Clusters Selected',
   PlacementNotFound: 'Placement Not Found',
-  ReconcileError: 'Reconcile Error'
+  ReconcileError: 'Reconcile Error',
+  RemovalPending: 'Removal Pending'
 };
 
 // Backend reasons that indicate an in-progress state rather than a failure.
-export const transientReasons = new Set(['CertificatePending', 'DistributionPending']);
+export const transientReasons = new Set(['CertificatePending', 'DistributionPending', 'RemovalPending']);
 
 // Display labels for True conditions; types not listed fall back to the raw type.
 const trueLabels: Record<string, string> = {
@@ -52,6 +53,8 @@ export function translateStatusLabel(label: string, t: (key: string) => string):
       return t('No Clusters Selected');
     case 'Reconcile Error':
       return t('Reconcile Error');
+    case 'Removal Pending':
+      return t('Removal Pending');
     default:
       // Unknown backend reason strings have no translations; return them as-is
       // rather than through t(), which would log a missing-key warning.
