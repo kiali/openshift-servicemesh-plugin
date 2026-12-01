@@ -9,6 +9,7 @@ import type { Certificate } from '../types/certManager';
 import type { K8sCondition } from '../types/common';
 import { certificateGroupVersionKind } from '../types/certManager';
 import { clusterDetailLink } from '../utils/linkUtils';
+import { formatGoDuration } from '../utils/goDuration';
 import { transientReasons } from '../utils/statusUtils';
 import { MeshStatus } from './MeshStatus';
 import { VirtualFilterTable } from './VirtualFilterTable';
@@ -42,8 +43,9 @@ interface TrustStatusCardProps {
 /**
  * Card displaying per-cluster trust status. The primary status source is the
  * per-cluster TrustDistributed condition on the MultiClusterMesh status; the
- * cert-manager Certificate watch is kept only for the expiry and renewal
- * timestamps, which the condition does not carry.
+ * cert-manager Certificate watch supplies the expiry and renewal timestamps
+ * and the configured duration and renewal window, which the condition does
+ * not carry.
  */
 export const TrustStatusCard: FC<TrustStatusCardProps> = ({ clusterStatuses, issuerName, meshName, meshNamespace }) => {
   const { t } = useKialiTranslation();
@@ -90,7 +92,7 @@ export const TrustStatusCard: FC<TrustStatusCardProps> = ({ clusterStatuses, iss
         headerTooltip: t('The selected cluster to which this trust status applies.'),
         label: t('Cluster'),
         render: cs => <Link to={clusterDetailLink(cs.clusterName)}>{cs.clusterName}</Link>,
-        width: '25%'
+        width: '20%'
       },
       {
         key: 'trustStatus',
@@ -99,7 +101,7 @@ export const TrustStatusCard: FC<TrustStatusCardProps> = ({ clusterStatuses, iss
         ),
         label: t('Trust Status'),
         render: cs => <MeshStatus conditions={cs.conditions} conditionType="TrustDistributed" isCompact />,
-        width: '25%'
+        width: '20%'
       },
       {
         key: 'expires',
@@ -109,7 +111,7 @@ export const TrustStatusCard: FC<TrustStatusCardProps> = ({ clusterStatuses, iss
           const cert = certsByCluster.get(cs.clusterName);
           return cert?.status?.notAfter ? <Timestamp timestamp={cert.status.notAfter} /> : '-';
         },
-        width: '25%'
+        width: '15%'
       },
       {
         key: 'renews',
@@ -119,7 +121,27 @@ export const TrustStatusCard: FC<TrustStatusCardProps> = ({ clusterStatuses, iss
           const cert = certsByCluster.get(cs.clusterName);
           return cert?.status?.renewalTime ? <Timestamp timestamp={cert.status.renewalTime} /> : '-';
         },
-        width: '25%'
+        width: '15%'
+      },
+      {
+        key: 'duration',
+        headerTooltip: t('The configured validity period of the per-cluster CA certificate.'),
+        label: t('Duration'),
+        render: cs => {
+          const cert = certsByCluster.get(cs.clusterName);
+          return (cert?.spec?.duration && formatGoDuration(cert.spec.duration)) || '-';
+        },
+        width: '15%'
+      },
+      {
+        key: 'renewBefore',
+        headerTooltip: t('How long before expiry cert-manager renews the per-cluster CA certificate.'),
+        label: t('Renew Before'),
+        render: cs => {
+          const cert = certsByCluster.get(cs.clusterName);
+          return (cert?.spec?.renewBefore && formatGoDuration(cert.spec.renewBefore)) || '-';
+        },
+        width: '15%'
       }
     ],
     [certsByCluster, t]

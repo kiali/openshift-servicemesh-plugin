@@ -7,6 +7,12 @@ export const certificateGroupVersionKind: K8sGroupVersionKind = {
   kind: 'Certificate'
 };
 
+export interface CertificateSpec {
+  // Go duration strings, e.g. "1440h0m0s" for the add-on's 60-day CA certificates.
+  duration?: string;
+  renewBefore?: string;
+}
+
 export interface CertificateStatus {
   conditions?: K8sCondition[];
   notAfter?: string;
@@ -14,5 +20,6 @@ export interface CertificateStatus {
 }
 
 export interface Certificate extends K8sResourceCommon {
+  spec?: CertificateSpec;
   status?: CertificateStatus;
 }
