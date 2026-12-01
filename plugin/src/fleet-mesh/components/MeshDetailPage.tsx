@@ -47,6 +47,7 @@ import { buildMembershipRows, getPlacementProblem } from '../utils/placementSele
 import type { Membership, MembershipRow } from '../utils/placementSelection';
 import { ConditionsTable } from './ConditionsTable';
 import { ControlPlanesCard } from './ControlPlanesCard';
+import { DiscoveryStatusCard } from './DiscoveryStatusCard';
 import { MeshStatus } from './MeshStatus';
 import { OperatorStatusLabel } from './OperatorStatusLabel';
 import { PlacementSummaryCard } from './PlacementSummaryCard';
@@ -468,6 +469,22 @@ const MeshDetailContent: FC<{ name: string; ns: string }> = ({ ns, name }) => {
                   </DescriptionListGroup>
                   <DescriptionListGroup>
                     <DescriptionListTerm>
+                      <Tooltip
+                        content={t(
+                          'How long the endpoint discovery tokens issued to the member clusters remain valid.'
+                        )}
+                      >
+                        <span>
+                          <strong>{t('Discovery Token Validity')}</strong>
+                        </span>
+                      </Tooltip>
+                    </DescriptionListTerm>
+                    <DescriptionListDescription>
+                      {spec.security?.discovery?.tokenValidity ?? t('Default (360h)')}
+                    </DescriptionListDescription>
+                  </DescriptionListGroup>
+                  <DescriptionListGroup>
+                    <DescriptionListTerm>
                       <Tooltip content={t('When the MultiClusterMesh resource was created.')}>
                         <span>
                           <strong>{t('Created')}</strong>
@@ -505,6 +522,10 @@ const MeshDetailContent: FC<{ name: string; ns: string }> = ({ ns, name }) => {
               meshName={mesh.metadata?.name ?? ''}
               meshNamespace={ns}
             />
+          </GridItem>
+
+          <GridItem span={12}>
+            <DiscoveryStatusCard clusterStatuses={clusterStatuses} />
           </GridItem>
 
           {conditions.length > 0 && (

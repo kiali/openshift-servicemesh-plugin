@@ -16,17 +16,25 @@ const friendlyReasons: Record<string, string> = {
   DistributionPending: 'Distribution Pending',
   IstiodNotReady: 'Istiod Not Ready',
   MissingProductClaim: 'Missing Product Claim',
+  NoAPIEndpoint: 'No API Endpoint',
   NoClustersSelected: 'No Clusters Selected',
   PlacementNotFound: 'Placement Not Found',
   ReconcileError: 'Reconcile Error',
-  RemovalPending: 'Removal Pending'
+  RemovalPending: 'Removal Pending',
+  TokenPending: 'Token Pending'
 };
 
 // Backend reasons that indicate an in-progress state rather than a failure.
-export const transientReasons = new Set(['CertificatePending', 'DistributionPending', 'RemovalPending']);
+export const transientReasons = new Set([
+  'CertificatePending',
+  'DistributionPending',
+  'RemovalPending',
+  'TokenPending'
+]);
 
 // Display labels for True conditions; types not listed fall back to the raw type.
 const trueLabels: Record<string, string> = {
+  DiscoveryDistributed: 'Distributed',
   TrustDistributed: 'Distributed'
 };
 
@@ -47,6 +55,8 @@ export function translateStatusLabel(label: string, t: (key: string) => string):
       return t('Istiod Not Ready');
     case 'Missing Product Claim':
       return t('Missing Product Claim');
+    case 'No API Endpoint':
+      return t('No API Endpoint');
     case 'Placement Not Found':
       return t('Placement Not Found');
     case 'No Clusters Selected':
@@ -55,6 +65,8 @@ export function translateStatusLabel(label: string, t: (key: string) => string):
       return t('Reconcile Error');
     case 'Removal Pending':
       return t('Removal Pending');
+    case 'Token Pending':
+      return t('Token Pending');
     default:
       // Unknown backend reason strings have no translations; return them as-is
       // rather than through t(), which would log a missing-key warning.

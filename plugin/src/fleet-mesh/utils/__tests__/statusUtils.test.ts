@@ -76,6 +76,22 @@ describe('deriveStatus', () => {
     });
   });
 
+  it('labels the per-cluster endpoint discovery conditions from the add-on', () => {
+    expect(deriveStatus([makeCondition('DiscoveryDistributed', 'True')], 'DiscoveryDistributed')).toEqual({
+      color: 'green',
+      label: 'Distributed'
+    });
+    expect(
+      deriveStatus([makeCondition('DiscoveryDistributed', 'False', 'TokenPending')], 'DiscoveryDistributed')
+    ).toEqual({ color: 'orange', label: 'Token Pending' });
+    expect(
+      deriveStatus([makeCondition('DiscoveryDistributed', 'False', 'DistributionPending')], 'DiscoveryDistributed')
+    ).toEqual({ color: 'orange', label: 'Distribution Pending' });
+    expect(
+      deriveStatus([makeCondition('DiscoveryDistributed', 'False', 'NoAPIEndpoint')], 'DiscoveryDistributed')
+    ).toEqual({ color: 'red', label: 'No API Endpoint' });
+  });
+
   it('falls back to raw reason when not in friendlyReasons', () => {
     expect(deriveStatus([makeCondition('Ready', 'False', 'WeirdReason')])).toEqual({
       color: 'red',
@@ -124,6 +140,9 @@ describe('getStatusRank', () => {
       2
     );
     expect(getStatusRank([makeCondition('PlacementSelected', 'False', 'RemovalPending')], 'PlacementSelected')).toBe(2);
+    expect(
+      getStatusRank([makeCondition('DiscoveryDistributed', 'False', 'TokenPending')], 'DiscoveryDistributed')
+    ).toBe(2);
   });
 
   it('returns 1 for undefined conditions', () => {
