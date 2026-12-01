@@ -32,7 +32,11 @@ const makeCluster = (
   conditions: trust ? [makeCondition('TrustDistributed', trust.status, trust.reason)] : []
 });
 
-const makeCert = (clusterName: string, timestamps?: { notAfter?: string; renewalTime?: string }): Certificate => ({
+const makeCert = (
+  clusterName: string,
+  timestamps?: { notAfter?: string; renewalTime?: string },
+  spec?: { duration?: string; renewBefore?: string }
+): Certificate => ({
   apiVersion: 'cert-manager.io/v1',
   kind: 'Certificate',
   metadata: {
@@ -43,6 +47,7 @@ const makeCert = (clusterName: string, timestamps?: { notAfter?: string; renewal
       [MESH_NAME_LABEL]: 'test-mesh'
     }
   },
+  spec,
   status: {
     conditions: [makeCondition('Ready', 'True')],
     ...timestamps
@@ -163,8 +168,23 @@ describe('TrustStatusCard — row status labels', () => {
   it('shows dash in Expires and Renews columns when cert has no timestamp fields', () => {
     setupWatches([makeCert('cluster-a')]);
     render(<TrustStatusCard {...defaultProps} />);
-    // Two dashes: one for Expires, one for Renews
-    expect(screen.getAllByText('-').length).toBeGreaterThanOrEqual(2);
+    // Dashes for Expires, Renews, Duration, and Renew Before
+    expect(screen.getAllByText('-').length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('shows the configured certificate duration and renewal window', () => {
+    setupWatches([makeCert('cluster-a', undefined, { duration: '1440h0m0s', renewBefore: '360h0m0s' })]);
+    render(<TrustStatusCard {...defaultProps} clusterStatuses={[makeCluster('cluster-a', { status: 'True' })]} />);
+    expect(screen.getByText('Duration')).toBeInTheDocument();
+    expect(screen.getByText('Renew Before')).toBeInTheDocument();
+    expect(screen.getByText('60d')).toBeInTheDocument();
+    expect(screen.getByText('15d')).toBeInTheDocument();
+  });
+
+  it('shows the raw duration value when it cannot be compacted', () => {
+    setupWatches([makeCert('cluster-a', undefined, { duration: 'forever' })]);
+    render(<TrustStatusCard {...defaultProps} clusterStatuses={[makeCluster('cluster-a', { status: 'True' })]} />);
+    expect(screen.getByText('forever')).toBeInTheDocument();
   });
 
   it.each([
