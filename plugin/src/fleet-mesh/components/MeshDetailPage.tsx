@@ -87,7 +87,7 @@ function syncStatusTooltip(membership: Membership, t: (key: string) => string): 
   switch (membership) {
     case 'meshOnly':
       return t(
-        'MultiClusterMesh status still reports this cluster as deployed, but the Placement no longer selects it.'
+        'MultiClusterMesh status still reports this cluster as deployed, but the Placement no longer selects it. The add-on removes its mesh resources after a short grace period.'
       );
     case 'selectedAndMesh':
       return t('The Placement selects this cluster, and MultiClusterMesh status reports that it is deployed there.');
@@ -112,7 +112,8 @@ function syncStatusHeaderTooltip(t: (key: string) => string): ReactNode {
           <strong>{t('Pending Deployment')}:</strong> {t('selected by Placement, not yet reported as deployed.')}
         </div>
         <div>
-          <strong>{t('Pending Removal')}:</strong> {t('no longer selected, but still reported as deployed.')}
+          <strong>{t('Pending Removal')}:</strong>{' '}
+          {t('no longer selected, but still reported as deployed; removed after a grace period.')}
         </div>
         <div>
           <strong>{t('Sync Status Unavailable')}:</strong> {t('current Placement selection cannot be determined.')}

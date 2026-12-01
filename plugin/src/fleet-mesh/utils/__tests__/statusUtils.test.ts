@@ -69,6 +69,13 @@ describe('deriveStatus', () => {
     });
   });
 
+  it('labels the per-cluster removal grace period as transient', () => {
+    expect(deriveStatus([makeCondition('PlacementSelected', 'False', 'RemovalPending')], 'PlacementSelected')).toEqual({
+      color: 'orange',
+      label: 'Removal Pending'
+    });
+  });
+
   it('falls back to raw reason when not in friendlyReasons', () => {
     expect(deriveStatus([makeCondition('Ready', 'False', 'WeirdReason')])).toEqual({
       color: 'red',
@@ -116,6 +123,7 @@ describe('getStatusRank', () => {
     expect(getStatusRank([makeCondition('TrustDistributed', 'False', 'DistributionPending')], 'TrustDistributed')).toBe(
       2
     );
+    expect(getStatusRank([makeCondition('PlacementSelected', 'False', 'RemovalPending')], 'PlacementSelected')).toBe(2);
   });
 
   it('returns 1 for undefined conditions', () => {

@@ -301,7 +301,9 @@ describe('ClusterStatusSection', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('both report the cluster as deployed.')).toBeInTheDocument();
     expect(screen.getByText('selected by Placement, not yet reported as deployed.')).toBeInTheDocument();
-    expect(screen.getByText('no longer selected, but still reported as deployed.')).toBeInTheDocument();
+    expect(
+      screen.getByText('no longer selected, but still reported as deployed; removed after a grace period.')
+    ).toBeInTheDocument();
     expect(screen.getByText('current Placement selection cannot be determined.')).toBeInTheDocument();
   });
 
@@ -322,7 +324,8 @@ describe('ClusterStatusSection', () => {
       clusterStatuses: [makeCluster('leaving')],
       label: 'Pending Removal',
       selectedNames: [],
-      tooltip: 'MultiClusterMesh status still reports this cluster as deployed, but the Placement no longer selects it.'
+      tooltip:
+        'MultiClusterMesh status still reports this cluster as deployed, but the Placement no longer selects it. The add-on removes its mesh resources after a short grace period.'
     },
     {
       clusterStatuses: [makeCluster('hub')],
