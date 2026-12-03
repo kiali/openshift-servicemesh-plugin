@@ -78,6 +78,29 @@ export class MeshPage extends BasePage {
     }).toPass({ intervals: [2_000], timeout: 60_000 });
   }
 
+  /**
+   * Asserts infra node types are absent from the mesh graph the UI itself requests with
+   * default display settings — includeKiali=false hides the Kiali node and its observability
+   * dependencies (Grafana, metric/trace stores, Perses). Mesh display settings are not
+   * persisted, so a reload restores the defaults regardless of prior tests.
+   */
+  async expectInfraNodesHiddenByDefault(infraTypes: string[]): Promise<void> {
+    const responsePromise = this.page.waitForResponse(
+      response => response.url().includes('/api/mesh/graph') && response.request().method() === 'GET' && response.ok()
+    );
+    await this.page.reload();
+    const response = await responsePromise;
+    const body = (await response.json()) as MeshGraphResponse;
+    const nodes = body.elements?.nodes ?? [];
+    for (const infraType of infraTypes) {
+      const matched = nodes.filter(n => n.data?.infraType === infraType);
+      expect(
+        matched.length,
+        `Expected no "${infraType}" node(s) in the default mesh graph, got ${matched.length}`
+      ).toBe(0);
+    }
+  }
+
   /** Assert a source infra node has the expected number of edges to dest infra nodes. */
   async expectInfraConnectedTo(sourceInfraType: string, destInfraType: string, edgeCount: number): Promise<void> {
     await this.waitForLoad();
@@ -555,11 +578,6 @@ export class MeshPage extends BasePage {
     await expect(this.page.locator('#target-panel-cluster')).toBeVisible();
   }
 
-  async expectNamespaceSidePanel(name: string): Promise<void> {
-    await expect(this.page.locator('#target-panel-namespace')).toBeVisible();
-    await expect(this.page.locator('#target-panel-namespace')).toContainText(name);
-  }
-
   async expectMeshBodyNotContains(text: string): Promise<void> {
     await expect(this.page.locator('#target-panel-mesh-body')).not.toContainText(text);
   }
@@ -610,7 +628,7 @@ export class MeshPage extends BasePage {
     const diagnosePromise = this.page
       .waitForResponse(response => response.url().includes('/api/tracing/diagnose') && response.ok())
       .catch(() => undefined);
-    await this.page.getByRole('button', { name: 'Configuration Tester' }).click();
+    await this.page.getByRole('button', { name: 'Configuration Discovery' }).click();
     await expect(this.page.getByRole('dialog')).toBeVisible();
     await diagnosePromise;
   }
@@ -618,12 +636,7 @@ export class MeshPage extends BasePage {
   async expectTraceConfigurationModal(): Promise<void> {
     const dialog = this.page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    await expect(this.page.getByRole('heading', { name: 'Configuration Tester' })).toBeVisible();
-  }
-
-  async expectTraceConfigTabs(): Promise<void> {
-    await expect(this.page.getByRole('tab', { name: 'Discovery' })).toBeVisible();
-    await expect(this.page.getByRole('tab', { name: 'Tester' })).toBeVisible();
+    await expect(this.page.getByRole('heading', { name: 'Configuration Discovery' })).toBeVisible();
   }
 
   async expectTraceConfigFooterActions(): Promise<void> {
@@ -644,85 +657,12 @@ export class MeshPage extends BasePage {
   }
 
   async expectDiscoveryInformation(): Promise<void> {
-    const discovery = this.page.locator('#discovery-tab-content');
+    const discovery = this.page.locator('#tracing-discovery-content');
     await expect(this.page.locator('#discover-spinner')).toHaveCount(0);
     await expect(discovery).toContainText('Possible configuration(s) found');
     await expect(discovery.locator('#valid-configurations')).toContainText('Provider:');
     await expect(discovery).toContainText('Logs');
     await expect(discovery.locator('#configuration-logs')).toContainText('Parsed url');
     await expect(discovery.locator('#configuration-logs')).toContainText('Checking open ports');
-  }
-
-  async switchToTesterTab(): Promise<void> {
-    await this.page.getByRole('tab', { name: 'Tester' }).click();
-  }
-
-  async toggleTracingProviderInTester(): Promise<void> {
-    await expect(this.getBySel('tracing-config-editor').locator('.monaco-editor')).toBeVisible();
-    await this.page.evaluate(() => {
-      const win = window as Window & {
-        tracingConfigEditor?: {
-          getModel: () => { getFullModelRange: () => unknown };
-          getValue: () => string;
-          executeEdits: (s: string, e: unknown[]) => void;
-        };
-      };
-      const editor = win.tracingConfigEditor;
-      if (!editor) {
-        throw new Error('Tracing config Monaco editor not found');
-      }
-      const editorText = editor.getValue();
-      let replacer = 'tempo';
-      let provider = 'jaeger';
-      if (editorText.includes('tempo')) {
-        replacer = 'jaeger';
-        provider = 'tempo';
-      }
-      const newText = editorText.replace(`provider: ${provider}`, `provider: ${replacer}`);
-      const model = editor.getModel();
-      const fullRange = model.getFullModelRange();
-      editor.executeEdits('playwright', [{ range: fullRange, text: newText }]);
-    });
-  }
-
-  async toggleUseGrpcInTester(): Promise<void> {
-    await this.page.evaluate(() => {
-      const win = window as Window & {
-        tracingConfigEditor?: {
-          getModel: () => { getFullModelRange: () => unknown };
-          getValue: () => string;
-          executeEdits: (s: string, e: unknown[]) => void;
-        };
-      };
-      const editor = win.tracingConfigEditor;
-      if (!editor) {
-        throw new Error('Tracing config Monaco editor not found');
-      }
-      const editorText = editor.getValue();
-      let currentValue: string | null = null;
-      let targetValue = 'true';
-      if (/useGRPC\s*:\s*true/i.test(editorText)) {
-        currentValue = 'true';
-        targetValue = 'false';
-      } else if (/useGRPC\s*:\s*false/i.test(editorText)) {
-        currentValue = 'false';
-        targetValue = 'true';
-      }
-      if (currentValue !== null) {
-        const newText = editorText.replace(new RegExp(`(useGRPC\\s*:\\s*)${currentValue}`, 'gi'), `$1${targetValue}`);
-        const model = editor.getModel();
-        const fullRange = model.getFullModelRange();
-        editor.executeEdits('playwright', [{ range: fullRange, text: newText }]);
-      }
-    });
-  }
-
-  async clickTestConfiguration(): Promise<void> {
-    await this.getBySel('modal-configuration-tester').getByText('Test Configuration').click();
-  }
-
-  async expectTesterResult(result: 'correct' | 'incorrect'): Promise<void> {
-    const icon = result === 'incorrect' ? 'icon-error-validation' : 'icon-correct-validation';
-    await expect(this.getBySel('modal-configuration-tester').getByTestId(icon)).toBeVisible();
   }
 }
