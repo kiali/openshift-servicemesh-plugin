@@ -11,7 +11,7 @@ Layout:
 - `tests/`, `pages/`, `utils/`, `fixtures/` — **vendored from kiali `frontend/e2e/`**; never modify
   them here. Synced by `hack/copy-frontend-src-to-ossmc.sh` (from the kiali repo):
   ```bash
-  hack/copy-frontend-src-to-ossmc.sh --source-ref epic/playwright-migration --skip-branch
+  hack/copy-frontend-src-to-ossmc.sh --source-ref master --skip-branch
   ```
   The sync rewrites two kiali-isms for this repo: the ESM `import.meta.url` dirname helper becomes
   the `__dirname` CJS global (the plugin package is CommonJS), and `utils/demoApps.ts` points at

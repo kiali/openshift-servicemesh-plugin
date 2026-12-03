@@ -218,9 +218,8 @@ find ${ABS_DEST_TESTS_DIR} -name '*.ts' -exec \
   sed -i "s|../support/|../../support/|g" {} +
 
 # Sync the Kiali Playwright e2e tree (frontend/e2e -> plugin/e2e). The
-# OSSMC-specific files (global-setup/, ossmc/) are not touched. The Playwright
-# tests live on the kiali epic/playwright-migration branch until that migrates
-# to master; syncing from a ref without frontend/e2e skips this section.
+# OSSMC-specific files (global-setup/, ossmc/) are not touched. Syncing from
+# a ref without frontend/e2e (e.g. older release branches) skips this section.
 if [ -d "${ABS_SOURCE_E2E_DIR}" ]; then
   echo
   echo "Copying Kiali Playwright e2e tree:"
@@ -252,8 +251,8 @@ E2E_URL_EOF
 else
   echo
   echo "NOTE: ${ABS_SOURCE_E2E_DIR} not found - skipping the Playwright e2e sync."
-  echo "      The kiali Playwright tests currently live on the epic/playwright-migration branch."
-  echo "      Re-run with: $0 --source-ref epic/playwright-migration"
+  echo "      The kiali Playwright tests live on master and the release branches"
+  echo "      that carry the migration; older refs do not have frontend/e2e."
 fi
 
 cat > ${ABS_DEST_DIR}/README.md <<EOM
