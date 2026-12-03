@@ -45,6 +45,14 @@ const reporters: ReporterDescription[] = [
 const envGrep = process.env.PLAYWRIGHT_GREP ? new RegExp(process.env.PLAYWRIGHT_GREP) : undefined;
 const envGrepInvert = process.env.PLAYWRIGHT_GREP_INVERT ? new RegExp(process.env.PLAYWRIGHT_GREP_INVERT) : undefined;
 
+// OCP 5.0 consoles show a first-run "Welcome to the new OpenShift experience"
+// guided tour whose modal blocks the whole UI (clicks hit the backdrop and the
+// background goes inert, hiding nav buttons from getByRole). The console skips
+// the tour for its integration-test user agent (INTEGRATION_TEST_USER_AGENT in
+// openshift/console) — the same trick its own e2e suite uses — so match it
+// instead of dismissing the dialog per test.
+const chrome = { ...devices['Desktop Chrome'], userAgent: 'ConsoleIntegrationTestEnvironment' };
+
 /**
  * Project-level grep replaces the top-level value instead of merging with it,
  * so the PLAYWRIGHT_GREP filter must be AND-ed into each project's suite tag.
@@ -116,35 +124,35 @@ export default defineConfig({
       grep: projectGrep(/@core-1/),
       grepInvert: projectGrepInvert(),
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...chrome, storageState: AUTH_FILE }
     },
     {
       name: 'core-2',
       grep: projectGrep(/@core-2/),
       grepInvert: projectGrepInvert(),
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...chrome, storageState: AUTH_FILE }
     },
     {
       name: 'ambient',
       grep: projectGrep(/@ambient(?!-)/),
       grepInvert: projectGrepInvert(),
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...chrome, storageState: AUTH_FILE }
     },
     {
       name: 'waypoint',
       grep: projectGrep(/@waypoint(?!-)/),
       grepInvert: projectGrepInvert(),
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...chrome, storageState: AUTH_FILE }
     },
     {
       name: 'waypoint-tracing',
       grep: projectGrep(/@waypoint-tracing/),
       grepInvert: projectGrepInvert(),
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...chrome, storageState: AUTH_FILE }
     }
   ]
 });
