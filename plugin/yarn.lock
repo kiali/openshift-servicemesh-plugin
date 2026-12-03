@@ -3812,6 +3812,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@playwright/test@npm:^1.61.1":
+  version: 1.65.2
+  resolution: "@playwright/test@npm:1.65.2"
+  dependencies:
+    playwright: "npm:1.65.2"
+  bin:
+    playwright: cli.js
+  checksum: 10c0/2f81480327d251b20bc25c5cf2893cc7811f8247fbfde1c72ab5c4ae8ac18a206131c125563ca84dbd6eb363f11ea6cf0e199740d62b776ceee66f2c93c01676
+  languageName: node
+  linkType: hard
+
 "@posthog/core@npm:1.14.1":
   version: 1.14.1
   resolution: "@posthog/core@npm:1.14.1"
@@ -14302,6 +14313,7 @@ __metadata:
     "@patternfly/react-icons": "npm:~6.7.0"
     "@patternfly/react-table": "npm:~6.7.0"
     "@patternfly/react-topology": "npm:~6.4.0"
+    "@playwright/test": "npm:^1.61.1"
     "@rstest/core": "npm:^0.12.1"
     "@stolostron/multicluster-sdk": "npm:^0.10.3"
     "@svgr/webpack": "npm:^8.1.0"
@@ -14753,6 +14765,26 @@ __metadata:
     pvutils: "npm:^1.1.3"
     tslib: "npm:^2.8.1"
   checksum: 10c0/7b60f3398c35538ce05b613b5ff86c0df6b7e236e2ba6063fec2f89a80eb214d45c175e19cf13e20bed0c474000f1d3653a5234efc42e9528d1912d2edae5914
+  languageName: node
+  linkType: hard
+
+"playwright-core@npm:1.65.2":
+  version: 1.65.2
+  resolution: "playwright-core@npm:1.65.2"
+  bin:
+    playwright-core: cli.js
+  checksum: 10c0/046623f10fcc617d85c363e0d5279bac2dba6929fe168c9ef468ca9a19acded9bb9dcb3281750820446ca2c247d89bcb224e2e6fc522187079d177e0ecf94fef
+  languageName: node
+  linkType: hard
+
+"playwright@npm:1.65.2":
+  version: 1.65.2
+  resolution: "playwright@npm:1.65.2"
+  dependencies:
+    playwright-core: "npm:1.65.2"
+  bin:
+    playwright: cli.js
+  checksum: 10c0/ba310775eafdc811a7c9c86c30eb058b3b062d6748618ebcef195d84ceb74dd7e4816f7162b7b61a06467d185f8d3ee144895fc9f28e30104c671d0b996954f4
   languageName: node
   linkType: hard
 
