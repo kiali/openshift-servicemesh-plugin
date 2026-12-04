@@ -1,8 +1,13 @@
 import { expect } from '@playwright/test';
 import { test } from '../../fixtures/kialiFixtures';
+import { isOssmc } from '../../utils/kialiConfig';
 import { core1, smokeAndCore1 } from '../../utils/suite-tags';
 
 test.describe('Kiali appearance settings', () => {
+  // The preferences modal is opened from the Kiali masthead user dropdown,
+  // which is not rendered in the OSSMC console kiosk (the console provides the masthead).
+  test.skip(isOssmc(), 'Kiali appearance preferences are not reachable in the OSSMC console');
+
   test.beforeEach(async ({ overviewPage, appearancePage }) => {
     await overviewPage.open();
     await appearancePage.resetToDefaults();
