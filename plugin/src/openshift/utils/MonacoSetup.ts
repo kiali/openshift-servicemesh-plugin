@@ -1,5 +1,5 @@
 import * as monaco from 'monaco-editor';
-import 'monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution';
+import 'monaco-editor/languages/definitions/yaml/register.js';
 import { loader } from '@monaco-editor/react';
 
 // webpack.config.ts aliases 'monaco-editor' to editor.api.js so @monaco-editor/react loads the
@@ -17,6 +17,5 @@ loader.config({ monaco });
 // getWorker keeps OSSMC's Monaco instance self-contained regardless of what Console has set on
 // the shared global.
 self.MonacoEnvironment = {
-  getWorker: () =>
-    new Worker(new URL('monaco-editor/esm/vs/editor/editor.worker.js', import.meta.url), { type: 'module' })
+  getWorker: () => new Worker(new URL('monaco-editor/editor/editor.worker.js', import.meta.url), { type: 'module' })
 };

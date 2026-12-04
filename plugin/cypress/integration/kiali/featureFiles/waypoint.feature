@@ -24,7 +24,8 @@ Feature: Kiali Waypoint related features
     When user selects the "bookinfo" namespace
     Then the "waypoint" row is visible
     And the health column on the "waypoint" row has a health icon
-    And the "Labels" column on the "waypoint" row has the text "gateway.istio.io/managed=istio.io-mesh-controller"
+    When user expands labels on the "waypoint" row
+    Then the "Labels" column on the "waypoint" row has the text "gateway.istio.io/managed=istio.io-mesh-controller"
     And the "Labels" column on the "waypoint" row has the text "gateway.networking.k8s.io/gateway-name=waypoint"
     And the "Type" column on the "waypoint" row has the text "Deployment"
     And the "Details" column on the "waypoint" row has the text "Waypoint Proxy"
@@ -59,8 +60,9 @@ Feature: Kiali Waypoint related features
     And validates waypoint Info data for "service"
 
   Scenario: [Workload details - ztunnel] The workload details for a ztunnel are valid
-    Given user is at the details page for the daemonset "ztunnel/ztunnel" located in the "" cluster
-    Then the user cannot see the "missing-sidecar" badge for "ztunnel" workload in "istio-system" namespace
+    # Opens whichever ns actually has the ztunnel DaemonSet (istio-system with istioctl, ztunnel with Sail).
+    Given user is at the details page for the ztunnel daemonset located in the "" cluster
+    Then the user cannot see the "missing-sidecar" badge for the ztunnel workload
     And the proxy status is "healthy"
     And the user sees the ztunnel services table
     And the user validates the Ztunnel tab for the "bookinfo" namespace
