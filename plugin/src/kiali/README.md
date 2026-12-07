@@ -4,6 +4,6 @@ Upstream Kiali unit tests (`__tests__/` under `frontend/src`) are not copied her
 
 Copy of Kiali frontend source code
 Kiali frontend source originated from:
-* git ref:    master
-* git commit: 483b5983a3fe4ac6d3e51fcb703bcafb49d86d92
-* GitHub URL: https://github.com/kiali/kiali/tree/483b5983a3fe4ac6d3e51fcb703bcafb49d86d92/frontend/src
+* git ref:    v2.36
+* git commit: c59099e1b4ba2c982c911c4ae304c2ee41b618e2
+* GitHub URL: https://github.com/kiali/kiali/tree/c59099e1b4ba2c982c911c4ae304c2ee41b618e2/frontend/src
