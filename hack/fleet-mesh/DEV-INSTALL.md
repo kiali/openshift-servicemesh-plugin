@@ -900,7 +900,9 @@ helm uninstall kiali-server --namespace ${KIALI_NAMESPACE}
 
 # Remove all demo resources (steps 2, 5-8): cert-manager, infrastructure, trust,
 # RBAC, MCMs, IstioCNI, Istio CRs, standalone discovered CR
-hack/fleet-mesh/setup-demo.sh uninstall
+# Pass --context to aim the script at a specific context; without it the current
+# oc context is used. The context actually used is printed before it runs.
+hack/fleet-mesh/setup-demo.sh --context crc-admin uninstall
 
 # Remove the frontend plugin (step 4)
 # Option A (direct deploy):
@@ -912,7 +914,14 @@ make undeploy-plugin
 helm uninstall multicluster-mesh-addon -n multicluster-mesh-system
 oc delete namespace multicluster-mesh-system --ignore-not-found
 
-# Remove OSSM/Istio CRDs left behind by OLM (operator removal does not auto-delete CRDs)
+# Remove the OSSM operator (subscription, installplan, CSV) and the CRDs OLM
+# does not auto-delete. Newer script versions remove these themselves, but the
+# commands are kept here for completeness.
+oc delete subscriptions.operators.coreos.com servicemesh-operator3 \
+  -n openshift-operators --ignore-not-found
+oc delete installplans.operators.coreos.com -n openshift-operators --ignore-not-found
+oc get csv -n openshift-operators -o name | grep servicemeshoperator3 \
+  | xargs oc delete --ignore-not-found
 oc get crd -o name | grep -E 'sailoperator|istio' | xargs oc delete --ignore-not-found
 ```
 
