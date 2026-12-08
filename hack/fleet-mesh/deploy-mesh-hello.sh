@@ -107,13 +107,19 @@ read_mesh() {
     die "MultiClusterMesh '${MESH_NAME}' has not reported status.controlPlaneNamespace yet."
   fi
 
-  MESH_ID="${MESH_NAMESPACE}-${MESH_NAME}"
   APP_NS="${MESH_NAME}-testapp"
 
   REVISION=$(oc_cluster get istiorevision -o jsonpath="{.items[?(@.spec.namespace=='${CP_NAMESPACE}')].metadata.name}" 2>/dev/null || true)
   if [ -z "${REVISION}" ]; then
     die "No IstioRevision found in namespace '${CP_NAMESPACE}' on target cluster. Is the Istio CR created and healthy?"
   fi
+
+  # Read the mesh ID from the Istio CR so the displayed value always matches the
+  # control plane (the mesh name is the meshID and CA trust domain); fall back
+  # to the mesh name.
+  MESH_ID=$(oc_cluster get istio "${REVISION}" -n "${CP_NAMESPACE}" \
+    -o jsonpath='{.spec.values.global.meshID}' 2>/dev/null || true)
+  MESH_ID="${MESH_ID:-${MESH_NAME}}"
 
   CLUSTER_NAME=$(oc_cluster get istio "${REVISION}" -n "${CP_NAMESPACE}" \
     -o jsonpath='{.spec.values.global.multiCluster.clusterName}' 2>/dev/null || true)
@@ -422,6 +428,13 @@ spec:
     metadata:
       labels:
         app: mesh-hello-backend
+      annotations:
+        # Forward the client cert on mTLS connections so the app can display the
+        # caller identity — Istio sanitizes the XFCC header by default, and this
+        # proxy config cannot be set on the Istio CR (the Sail CRD schema does
+        # not include forwardClientCertDetails).
+        proxy.istio.io/config: |
+          forwardClientCertDetails: FORWARD
     spec:
       containers:
       - name: mesh-hello

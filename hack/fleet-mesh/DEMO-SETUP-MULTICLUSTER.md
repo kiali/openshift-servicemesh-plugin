@@ -53,8 +53,9 @@ both clusters.
 The controller reads a Placement in each MCM's hub namespace. ACM requires a ManagedClusterSetBinding in that namespace before the Placement can select from a ClusterSet. The controller does not create either resource; this guide creates them explicitly. ACM creates the PlacementDecision results. A policy `PlacementBinding` is not needed for a MultiClusterMesh because its `spec.placementRef` is the consumer link.
 
 The controller does **not** create Istio CRs, IstioCNI, east-west gateways, or RBAC
-resources. After the operator is installed, you must create those manually or via GitOps
-on each cluster. See section 6 below.
+resources. After the operator is installed, you create those yourself — recommended via
+ACM policies from the hub, or directly / via GitOps on each cluster. See section 6
+below.
 
 ## Resource Layout
 
@@ -66,11 +67,12 @@ on each cluster. See section 6 below.
 The control plane namespace is derived by the controller from the mesh name and
 namespace and reported in each MCM's `status.controlPlaneNamespace`; it is not
 configurable. The controller creates it on each cluster via ManifestWork.
-Istio CRs, IstioCNI, and east-west gateways must be created manually by the user
-(directly or via GitOps) in each cluster's control plane namespace after the operator
-is installed.
+Istio CRs, IstioCNI, and east-west gateways are not created by the controller: the user
+installs them (section 6, recommended via ACM policies from the hub) in each cluster's
+control plane namespace after the operator is installed. The mesh name doubles as the
+`meshID` and the CA trust domain on every Istio CR in the mesh.
 
-The standalone "discovered" Istio CRs in section 6 have no MCM association and are
+The standalone "discovered" Istio CRs in section 7 have no MCM association and are
 created manually, each on a different cluster.
 
 ### ManifestWorks created per cluster
@@ -574,7 +576,7 @@ spec:
 EOF
 ```
 
-After MCM Status is `Ready=True`, proceed to section 6 to create Istio CRs manually. Check MCM status with:
+After MCM Status is `Ready=True`, proceed to section 6 to install Istio with the ACM policies. Check MCM status with:
 
 ```bash
 oc --context=my-hub get multiclustermesh -A -o custom-columns='NAME:.metadata.name,NAMESPACE:.metadata.namespace,READY:.status.conditions[?(@.type=="Ready")].status'
@@ -598,147 +600,241 @@ oc --context=my-hub get multiclustermesh secure-mcm -n secure-mcm-ns \
   -o jsonpath='{.status.clusterStatus}' | jq .
 ```
 
-## 6. Create IstioCNI and Istio CRs on each cluster
+## 6. Configure Istio with ACM policies (recommended)
 
-The controller creates the auto-derived control plane namespace, but does
-**not** create Istio CRs or IstioCNI. After the operator's CSV reaches `Succeeded`,
-create IstioCNI (required for OpenShift) and then an Istio CR in each control plane
-namespace on each cluster.
+The controller creates the auto-derived control plane namespace, distributes trust, and
+exchanges discovery credentials, but it does **not** create Istio CRs, IstioCNI, or
+east-west gateways — you configure the mesh control plane yourself. The recommended way
+(from the [multicluster-mesh-addon user guide][addon-user-guide]) is ACM
+`ConfigurationPolicy` objects applied on the hub: hub templates resolve the per-cluster
+values at propagation time, so no direct spoke access is needed, and clusters that join
+the Placement later get Istio automatically. This is also exactly what
+`setup-demo-multicluster.sh` does.
 
-### IstioCNI (required on both clusters before any Istio CR can become Ready)
+Two contracts to get right:
+
+- **The mesh name is both the `meshID` and the CA trust domain.** The addon derives the
+  trust domain from the `MultiClusterMesh` name (`GetTrustDomain()`), so the Istio CR must
+  set `values.global.meshID` and `values.meshConfig.trustDomain` to the mesh name
+  (`secure-mcm`), or the secure mesh's mTLS identities will not validate.
+- **Each cluster gets an east-west gateway** (Gateway API, in the control plane
+  namespace, labeled with the cluster's network). The mesh is multi-network — hub and
+  spoke are separate networks — so cross-cluster traffic flows through these gateways.
+
+### IstioCNI (once per cluster, required on OpenShift before any Istio CR can become Ready)
+
+IstioCNI is a cluster-level prerequisite, not a per-mesh resource: apply one policy bound
+to a Placement that covers every cluster needing CNI (both demo Placements select the
+same two clusters, so either works as the vehicle). Do not re-apply it per mesh.
 
 ```bash
-oc --context=my-hub create namespace istio-cni --dry-run=client -o yaml \
-  | oc --context=my-hub apply -f -
-oc --context=my-hub apply -f - <<'EOF'
-apiVersion: sailoperator.io/v1
-kind: IstioCNI
+oc --context=my-hub apply -n unsecure-mcm-ns -f - <<'EOF'
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
 metadata:
-  name: default
+  name: policy-istiocni
 spec:
-  namespace: istio-cni
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: istiocni-namespace
+        spec:
+          remediationAction: enforce
+          severity: medium
+          pruneObjectBehavior: DeleteIfCreated
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: v1
+                kind: Namespace
+                metadata:
+                  name: istio-cni
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: istiocni-cr
+        spec:
+          remediationAction: enforce
+          severity: medium
+          pruneObjectBehavior: DeleteIfCreated
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: sailoperator.io/v1
+                kind: IstioCNI
+                metadata:
+                  name: default
+                spec:
+                  namespace: istio-cni
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: binding-istiocni
+placementRef:
+  apiGroup: cluster.open-cluster-management.io
+  kind: Placement
+  name: unsecure-demo-placement
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: policy-istiocni
 EOF
 
-oc --context=my-spoke create namespace istio-cni --dry-run=client -o yaml \
-  | oc --context=my-spoke apply -f -
-oc --context=my-spoke apply -f - <<'EOF'
-apiVersion: sailoperator.io/v1
-kind: IstioCNI
-metadata:
-  name: default
-spec:
-  namespace: istio-cni
-EOF
-
-# Wait for IstioCNI on both clusters
-oc --context=my-hub wait istiocni default \
-  --for=condition=Reconciled --timeout=120s
-oc --context=my-spoke wait istiocni default \
-  --for=condition=Reconciled --timeout=120s
+oc --context=my-hub wait --for=jsonpath='{.status.compliant}'=Compliant \
+  policy/policy-istiocni -n unsecure-mcm-ns --timeout=10m
 ```
 
-### Istio CRs
+### Per-mesh Istio control plane policy (Istio CR + east-west gateway)
 
-Each MCM requires an Istio CR on every cluster in the mesh. The Istio CR tells the OSSM
-operator to deploy an `istiod` control plane in the specified namespace. The `values`
-section configures multi-cluster settings: `meshID` ties the control plane to its MCM,
-`network` identifies the cluster's network for split-horizon DNS, and `clusterName`
-enables cross-cluster endpoint discovery.
+One policy per mesh, in the mesh's namespace (hub template lookups are restricted to the
+policy's namespace), bound to that mesh's Placement. The hub templates resolve per
+cluster: the control plane namespace is looked up from the mesh status, the cluster name
+is the `ManagedCluster` name, and the network is the `topology.istio.io/network` label
+(falling back to the cluster name).
 
-Read the derived control plane namespaces first (see section 5) and substitute them
-for `${UNSECURE_CP_NS}` / `${SECURE_CP_NS}` below:
+The demo runs **two meshes on the same clusters**, so the Istio CRs need distinct names
+(`unsecure-cp` / `secure-cp`) — the addon's stock `policy-istio-control-plane.yaml`
+sample creates `Istio/default` and is intended for one mesh per cluster only. The Sail
+operator derives each istiod's revision from its Istio CR name, and mesh-hello's
+namespace is injection-labeled with that revision; the east-west gateways carry the same
+`istio.io/rev` label so each gateway is programmed by its own mesh's istiod (without the
+label, no istiod claims the gateway — it stays `Programmed=False` and no service is
+deployed).
+
+The mesh must have reported `status.controlPlaneNamespace` first (section 5), or the
+hub-template lookup fails. Policy for the secure mesh:
 
 ```bash
-UNSECURE_CP_NS=$(oc --context=my-hub get multiclustermesh unsecure-mcm -n unsecure-mcm-ns \
-  -o jsonpath='{.status.controlPlaneNamespace}')
+oc --context=my-hub apply -n secure-mcm-ns -f - <<'EOF'
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: policy-istio-secure-mcm
+spec:
+  remediationAction: enforce
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: istio-cp-secure-mcm
+        spec:
+          remediationAction: enforce
+          severity: medium
+          pruneObjectBehavior: DeleteIfCreated
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: sailoperator.io/v1
+                kind: Istio
+                metadata:
+                  name: secure-cp
+                spec:
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "secure-mcm").status.controlPlaneNamespace hub}}'
+                  values:
+                    meshConfig:
+                      trustDomain: 'secure-mcm'
+                    global:
+                      meshID: 'secure-mcm'
+                      multiCluster:
+                        clusterName: '{{hub .ManagedClusterName hub}}'
+                      network: '{{hub (index .ManagedClusterLabels "topology.istio.io/network") | default .ManagedClusterName hub}}'
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: istio-gw-secure-mcm
+        spec:
+          remediationAction: enforce
+          severity: medium
+          pruneObjectBehavior: DeleteIfCreated
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: gateway.networking.k8s.io/v1
+                kind: Gateway
+                metadata:
+                  name: eastwestgateway
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "secure-mcm").status.controlPlaneNamespace hub}}'
+                  labels:
+                    # Gateway ownership: the demo runs one revision-scoped istiod
+                    # per mesh on the same cluster, and a Gateway API gateway is only
+                    # programmed by the istiod whose revision matches this label.
+                    istio.io/rev: 'secure-cp'
+                    topology.istio.io/network: '{{hub (index .ManagedClusterLabels "topology.istio.io/network") | default .ManagedClusterName hub}}'
+                spec:
+                  gatewayClassName: istio
+                  listeners:
+                    - name: cross-network
+                      hostname: "*.local"
+                      port: 15443
+                      protocol: TLS
+                      tls:
+                        mode: Passthrough
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: binding-istio-secure-mcm
+placementRef:
+  apiGroup: cluster.open-cluster-management.io
+  kind: Placement
+  name: secure-demo-placement
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: policy-istio-secure-mcm
+EOF
+```
+
+Repeat for `unsecure-mcm` in `unsecure-mcm-ns` with Istio CR name `unsecure-cp`
+(or let `setup-demo-multicluster.sh` create both). `pruneObjectBehavior:
+DeleteIfCreated` means deleting the policy later also removes the objects it created.
+
+### Verify
+
+Policy compliance confirms the desired resources exist; runtime readiness must be
+checked separately (both are also verified by the script):
+
+```bash
+# Policy compliance, then per-cluster compliance
+oc --context=my-hub wait --for=jsonpath='{.status.compliant}'=Compliant \
+  policy/policy-istio-secure-mcm -n secure-mcm-ns --timeout=15m
+for CLUSTER_NAME in local-cluster my-spoke; do
+  oc --context=my-hub wait \
+    --for="jsonpath={.status.status[?(.clustername==\"${CLUSTER_NAME}\")].compliant}=Compliant" \
+    policy/policy-istio-secure-mcm -n secure-mcm-ns --timeout=15m || break
+done
+
+# Runtime readiness on each spoke (replace the context)
 SECURE_CP_NS=$(oc --context=my-hub get multiclustermesh secure-mcm -n secure-mcm-ns \
   -o jsonpath='{.status.controlPlaneNamespace}')
+for CONTEXT in my-hub my-spoke; do
+  oc --context="$CONTEXT" wait --for=condition=Ready \
+    istio.sailoperator.io/secure-cp --timeout=15m || break
+  oc --context="$CONTEXT" wait --for=condition=Available \
+    deployment/istiod -n "$SECURE_CP_NS" --timeout=15m || break
+  oc --context="$CONTEXT" wait --for=jsonpath='{.status.loadBalancer.ingress}' \
+    service/eastwestgateway-istio -n "$SECURE_CP_NS" --timeout=15m || break
+done
 ```
 
-> **Note:** In a future release, the backend controller will create and manage these Istio
-> CRs automatically based on the MCM spec. For now, they must be created manually.
+### Alternative: direct application on each cluster
 
-**Hub cluster — unsecure mesh:**
-
-```bash
-oc --context=my-hub apply -f - <<EOF
-apiVersion: sailoperator.io/v1
-kind: Istio
-metadata:
-  name: unsecure-cp
-spec:
-  namespace: ${UNSECURE_CP_NS}
-  values:
-    global:
-      meshID: unsecure-mcm-ns-unsecure-mcm
-      multiCluster:
-        clusterName: local-cluster
-      network: local-cluster
-EOF
-```
-
-**Spoke cluster — unsecure mesh:**
-
-```bash
-oc --context=my-spoke apply -f - <<EOF
-apiVersion: sailoperator.io/v1
-kind: Istio
-metadata:
-  name: unsecure-cp
-spec:
-  namespace: ${UNSECURE_CP_NS}
-  values:
-    global:
-      meshID: unsecure-mcm-ns-unsecure-mcm
-      multiCluster:
-        clusterName: my-spoke
-      network: my-spoke
-EOF
-```
-
-**Hub cluster — secure mesh:**
-
-```bash
-oc --context=my-hub apply -f - <<EOF
-apiVersion: sailoperator.io/v1
-kind: Istio
-metadata:
-  name: secure-cp
-spec:
-  namespace: ${SECURE_CP_NS}
-  values:
-    global:
-      meshID: secure-mcm-ns-secure-mcm
-      multiCluster:
-        clusterName: local-cluster
-      network: local-cluster
-EOF
-```
-
-**Spoke cluster — secure mesh:**
-
-```bash
-oc --context=my-spoke apply -f - <<EOF
-apiVersion: sailoperator.io/v1
-kind: Istio
-metadata:
-  name: secure-cp
-spec:
-  namespace: ${SECURE_CP_NS}
-  values:
-    global:
-      meshID: secure-mcm-ns-secure-mcm
-      multiCluster:
-        clusterName: my-spoke
-      network: my-spoke
-EOF
-```
-
-> **Note:** If you need east-west gateways for cross-cluster service discovery, create
-> them manually after istiod is running. The OCM-native way to fan out Istio configuration
-> consistently across clusters is a `ManifestWorkReplicaSet` referencing a `Placement`
-> that selects the same clusters — this creates a per-cluster `ManifestWork` for each
-> cluster the Placement selects.
+If the governance-policy-framework is not available on the spokes (the demo's
+`KlusterletAddonConfig` enables the policy controller, so it is), Istio can be applied
+directly with spoke contexts — the same CRs and gateway, with the per-cluster values
+substituted by hand. See [Configure Istio (Manual)][addon-istio-manual] in the addon
+docs for the full procedure and sample manifests. The values contract is the same:
+`namespace` = `status.controlPlaneNamespace`, `meshID` and `trustDomain` = the mesh
+name, `multiCluster.clusterName` = the ManagedCluster name, `network` = the cluster's
+`topology.istio.io/network` label (defaults to the cluster name).
 
 ## 7. Create standalone Istio CRs
 
@@ -761,6 +857,18 @@ metadata:
 spec:
   namespace: discovered-hub-ns
   values:
+    # The discovered control planes carry no workloads; one modest replica
+    # (instead of the Sail defaults) lets the third istiod schedule on hubs
+    # already running ACM observability plus two mesh control planes.
+    pilot:
+      replicaCount: 1
+      # The operator creates an HPA for istiod by default, which scales the
+      # deployment past replicaCount — disable it for the demo control planes.
+      autoscaleEnabled: false
+      resources:
+        requests:
+          cpu: 100m
+          memory: 512Mi
     global:
       meshID: discovered-hub-id
       multiCluster:
@@ -783,6 +891,13 @@ metadata:
 spec:
   namespace: discovered-spoke-ns
   values:
+    pilot:
+      replicaCount: 1
+      autoscaleEnabled: false
+      resources:
+        requests:
+          cpu: 100m
+          memory: 512Mi
     global:
       meshID: discovered-spoke-id
       multiCluster:
@@ -797,16 +912,16 @@ EOF
 # MCM CRs and their status
 oc --context=my-hub get multiclustermesh --all-namespaces
 
-# All Istio CRs on hub (2 manually-created MCM CRs + 1 standalone)
+# All Istio CRs on hub (2 policy-created MCM CRs + 1 standalone)
 oc --context=my-hub get istios --all-namespaces
 
-# All Istio CRs on spoke (2 manually-created MCM CRs + 1 standalone)
+# All Istio CRs on spoke (2 policy-created MCM CRs + 1 standalone)
 oc --context=my-spoke get istios --all-namespaces
 
-# Control plane namespaces on hub (created by controller + manually created)
+# Control plane namespaces on hub (created by controller + discovered-mesh namespaces)
 oc --context=my-hub get namespaces | grep -E 'unsecure|secure|discovered'
 
-# Control plane namespaces on spoke (created by controller + manually created)
+# Control plane namespaces on spoke (created by controller + discovered-mesh namespaces)
 oc --context=my-spoke get namespaces | grep -E 'unsecure|secure|discovered'
 
 # OSSM operator status on both clusters
@@ -985,13 +1100,19 @@ hack/fleet-mesh/deploy-mesh-hello.sh -c my-hub -m unsecure-mcm -n unsecure-mcm-n
 oc --context=my-hub delete istio discovered-hub-istio --ignore-not-found
 oc --context=my-spoke delete istio discovered-spoke-istio --ignore-not-found
 
-# 3. Delete manually-created MCM-managed Istio CRs
-oc --context=my-hub delete istio unsecure-cp --ignore-not-found
-oc --context=my-hub delete istio secure-cp --ignore-not-found
-oc --context=my-spoke delete istio unsecure-cp --ignore-not-found
-oc --context=my-spoke delete istio secure-cp --ignore-not-found
+# 3. Delete the Istio installation policies — pruneObjectBehavior: DeleteIfCreated
+#    removes the MCM-managed Istio CRs, east-west gateways, and IstioCNI they created
+oc --context=my-hub delete placementbinding binding-istiocni -n unsecure-mcm-ns --ignore-not-found
+oc --context=my-hub delete policy policy-istiocni -n unsecure-mcm-ns --ignore-not-found
+oc --context=my-hub delete placementbinding binding-istio-unsecure-mcm -n unsecure-mcm-ns --ignore-not-found
+oc --context=my-hub delete policy policy-istio-unsecure-mcm -n unsecure-mcm-ns --ignore-not-found
+oc --context=my-hub delete placementbinding binding-istio-secure-mcm -n secure-mcm-ns --ignore-not-found
+oc --context=my-hub delete policy policy-istio-secure-mcm -n secure-mcm-ns --ignore-not-found
 
-# 4. Delete IstioCNI on both clusters
+# 3a. Belt and suspenders: prune runs asynchronously, so delete the objects explicitly
+#     in case the policy framework is already gone
+oc --context=my-hub delete istio unsecure-cp secure-cp --ignore-not-found
+oc --context=my-spoke delete istio unsecure-cp secure-cp --ignore-not-found
 oc --context=my-hub delete istiocni default --ignore-not-found
 oc --context=my-spoke delete istiocni default --ignore-not-found
 oc --context=my-hub delete namespace istio-cni --ignore-not-found
@@ -1044,18 +1165,20 @@ oc --context=my-hub delete namespace unsecure-mcm-ns secure-mcm-ns \
   discovered-hub-ns --ignore-not-found
 oc --context=my-spoke delete namespace discovered-spoke-ns --ignore-not-found
 
-# 10. Remove the OSSM operator CSV and CRDs on both clusters
-CSV_HUB=$(oc --context=my-hub get csv -n openshift-operators -o name 2>/dev/null \
-  | grep servicemeshoperator3)
-if [ -n "${CSV_HUB}" ]; then
-  oc --context=my-hub delete ${CSV_HUB} -n openshift-operators
-fi
-
-CSV_SPOKE=$(oc --context=my-spoke get csv -n openshift-operators -o name 2>/dev/null \
-  | grep servicemeshoperator3)
-if [ -n "${CSV_SPOKE}" ]; then
-  oc --context=my-spoke delete ${CSV_SPOKE} -n openshift-operators
-fi
+# 10. Remove the OSSM operator subscription, installplan, CSV, and CRDs on both clusters.
+#     Use the fully-qualified subscription name: on ACM hubs the short name resolves to
+#     ACM's subscriptions.apps.open-cluster-management.io and silently matches nothing.
+#     The installplan must be deleted too — a leftover "Complete" plan makes a reinstalled
+#     subscription skip CSV creation.
+for CONTEXT in my-hub my-spoke; do
+  oc --context=$CONTEXT delete subscriptions.operators.coreos.com servicemesh-operator3 \
+    -n openshift-operators --ignore-not-found
+  oc --context=$CONTEXT delete installplans.operators.coreos.com -n openshift-operators \
+    --ignore-not-found
+  CSV=$(oc --context=$CONTEXT get csv -n openshift-operators -o name 2>/dev/null \
+    | grep servicemeshoperator3)
+  [ -n "${CSV}" ] && oc --context=$CONTEXT delete ${CSV} -n openshift-operators
+done
 
 oc --context=my-hub get crd -o name \
   | grep -E 'sailoperator\.io|istio\.io' | xargs oc --context=my-hub delete --ignore-not-found 2>/dev/null
@@ -1066,7 +1189,15 @@ oc --context=my-spoke get crd -o name \
 cd <openshift-servicemesh-plugin-repo>
 make undeploy-plugin
 
+# 12a. Remove the "kiali" namespace the kiali Makefile's cluster-push created on
+#      each cluster to hold the pushed dev imagestreams
+oc --context=my-hub delete namespace kiali --ignore-not-found
+oc --context=my-spoke delete namespace kiali --ignore-not-found
+
 # 13. Remove the backend controller
 helm uninstall multicluster-mesh-addon -n multicluster-mesh-system --kube-context=my-hub 2>/dev/null || true
 oc --context=my-hub delete namespace multicluster-mesh-system --ignore-not-found
 ```
+
+[addon-user-guide]: https://github.com/stolostron/multicluster-mesh-addon/blob/main/docs/user-guide.md
+[addon-istio-manual]: https://github.com/stolostron/multicluster-mesh-addon/blob/main/docs/istio-manual.md

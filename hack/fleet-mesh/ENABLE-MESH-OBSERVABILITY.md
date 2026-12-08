@@ -68,8 +68,8 @@ After [`setup-demo-multicluster.sh install`](setup-demo-multicluster.sh), the de
 
 | CP namespace | Mesh type | Clusters | Shared `meshID` | Metrics backend |
 |--------------|-----------|----------|-----------------|-----------------|
-| `${SECURE_CP_NS}` | MCM `secure-mcm` | hub (`local-cluster`) + spoke (`${SPOKE_NAME}`) | `secure-mcm-ns-secure-mcm` | **hub** Observatorium |
-| `${UNSECURE_CP_NS}` | MCM `unsecure-mcm` | hub + spoke | `unsecure-mcm-ns-unsecure-mcm` | **hub** Observatorium |
+| `${SECURE_CP_NS}` | MCM `secure-mcm` | hub (`local-cluster`) + spoke (`${SPOKE_NAME}`) | `secure-mcm` | **hub** Observatorium |
+| `${UNSECURE_CP_NS}` | MCM `unsecure-mcm` | hub + spoke | `unsecure-mcm` | **hub** Observatorium |
 | `discovered-hub-ns` | Standalone (no MCM) | hub only | `discovered-hub-id` | **local** UWM |
 | `discovered-spoke-ns` | Standalone (no MCM) | spoke only | `discovered-spoke-id` | **local** UWM |
 

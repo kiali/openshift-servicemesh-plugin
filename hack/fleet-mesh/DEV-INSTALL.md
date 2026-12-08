@@ -7,7 +7,7 @@ Complete instructions to go from zero to a working Fleet Service Mesh perspectiv
 > 1. **ACM hub** (step 1) — `./hack/install-acm.sh -c release-2.17 install-acm` from the [kiali server repo](https://github.com/kiali/kiali) (installs ACM with observability), or the lean subscription commands in step 1 for a minimal hub.
 > 2. **cert-manager** (step 2) — one `oc apply`. Do this before deploying the backend controller; the controller crash-loops without the cert-manager CRDs.
 > 3. **Backend controller** (step 3) — build the image from the [multicluster-mesh-addon](https://github.com/stolostron/multicluster-mesh-addon) repo, push it to the cluster registry, and helm-install it.
-> 4. Run [hack/fleet-mesh/setup-demo.sh install](setup-demo.sh) from this repo. It handles the rest: the ManifestWorkReplicaSet feature gate on the ClusterManager, the OSSM operator subscription, the ManagedClusterSet with bindings and Placements (step 5), the cert-manager trust chain (step 6), both MultiClusterMesh CRs (step 7), IstioCNI, the Istio CRs in the derived control plane namespaces (step 7a), and the standalone discovered Istio CR (step 8). It also installs cert-manager if it is somehow missing. The script is idempotent — re-running it on an already-configured cluster finishes successfully without changing the intended configuration.
+> 4. Run [hack/fleet-mesh/setup-demo.sh install](setup-demo.sh) from this repo. It handles the rest: the ManifestWorkReplicaSet feature gate on the ClusterManager, the OSSM operator subscription, the ManagedClusterSet with bindings and Placements (step 5), the cert-manager trust chain (step 6), both MultiClusterMesh CRs (step 7), IstioCNI and the Istio CRs in the derived control plane namespaces (step 7a), and the standalone discovered Istio CR (step 8). On multi-cluster environments the same Istio resources are installed with ACM policies from the hub (see DEMO-SETUP-MULTICLUSTER.md). It also installs cert-manager if it is somehow missing. The script is idempotent — re-running it on an already-configured cluster finishes successfully without changing the intended configuration.
 > 5. **Frontend plugin** (step 4) — `make cluster-deploy` from this repo, or — if you have already pushed the kiali server and operator images — `make cluster-push` from this repo followed by `make operator-create ossmconsole-create` from the kiali server repo (`ossmconsole-create` deploys the OSSMC image you pushed with `cluster-push`).
 >
 > Steps 9-11 (verification, optional Kiali install, optional test app) are not covered by the script.
@@ -28,7 +28,7 @@ When reconciling an MCM CR, the backend controller:
 - Mints per-cluster intermediate CA certificates and distributes `cacerts` secrets (when trust is configured)
 - Creates `ManagedServiceAccount` tokens and distributes remote secrets for cross-cluster endpoint discovery
 
-The backend controller does **not** install the OSSM operator (it is a prerequisite — installed via OperatorHub, an OLM subscription, or an OperatorPolicy), and does **not** create Istio CRs, IstioCNI, or east-west gateways. Those must be created manually or via GitOps on each cluster. The last row is a standalone "discovered" control plane with no MCM association, created manually (step 8).
+The backend controller does **not** install the OSSM operator (it is a prerequisite — installed via OperatorHub, an OLM subscription, or an OperatorPolicy), and does **not** create Istio CRs, IstioCNI, or east-west gateways. Those are created by the user — directly (this guide), via ACM policies from the hub (the recommended path on multi-cluster environments, see DEMO-SETUP-MULTICLUSTER.md), or via GitOps. The mesh name doubles as the meshID and CA trust domain on every Istio CR in the mesh. The last row is a standalone "discovered" control plane with no MCM association, created manually (step 8).
 
 > **Note:** Istio control planes run in the auto-derived namespaces (for example
 > `istio-system-secure-mcm-1a2b3c4d5e`) and in `istio-discovered`. When installing
@@ -554,13 +554,26 @@ oc get manifestwork -n local-cluster | grep multicluster-mesh
 
 `MultiClusterMesh Ready=True` means the selected clusters have been reconciled — including cacerts trust distribution for `secure-mcm`. Check Istio conditions separately. If reconciliation reports `PlacementNotFound` or `NoClustersSelected`, inspect the Placement and Binding in the **same namespace** as that MCM, then inspect all PlacementDecisions with the Placement label. Check the ManagedCluster's `cluster.open-cluster-management.io/clusterset` label and any Placement predicates; ordinary labels do not assign a cluster to a ClusterSet.
 
-## 7a. Create IstioCNI and Istio CRs on each cluster
+## 7a. Create IstioCNI and Istio CRs
 
 The controller creates the auto-derived control plane namespace, but does
-**not** create Istio CRs or IstioCNI. The OSSM operator requires a cluster-wide `IstioCNI`
-resource before any Istio control plane can start. After the operator's CSV reaches
-`Succeeded`, create the IstioCNI singleton and then an Istio CR in each control plane
-namespace.
+**not** create Istio CRs, IstioCNI, or east-west gateways — you configure the mesh
+control plane yourself. On this single-cluster CRC setup the direct path is simplest;
+a two-cluster environment should use the ACM-policy path instead (see
+[DEMO-SETUP-MULTICLUSTER.md](DEMO-SETUP-MULTICLUSTER.md#6-configure-istio-with-acm-policies-recommended)
+and the [addon user guide][addon-user-guide] — policies apply the same CRs from the hub
+with hub templates resolving the per-cluster values, plus the east-west gateways the
+multi-network topology needs).
+
+Two values contracts to get right, whichever path you use:
+
+- **The mesh name is both the `meshID` and the CA trust domain** — the addon derives the
+  trust domain from the `MultiClusterMesh` name, so the Istio CR must set
+  `values.global.meshID` and `values.meshConfig.trustDomain` to the mesh name
+  (`secure-mcm` / `unsecure-mcm`), not the namespace-name pair.
+- `namespace` = `status.controlPlaneNamespace` from the mesh, `multiCluster.clusterName`
+  = the ManagedCluster name, `network` = the cluster's `topology.istio.io/network` label
+  (defaults to the cluster name).
 
 ```bash
 # Create the cluster-wide IstioCNI (required before any Istio CR will become Ready)
@@ -596,8 +609,10 @@ metadata:
 spec:
   namespace: ${SECURE_CP_NS}
   values:
+    meshConfig:
+      trustDomain: secure-mcm
     global:
-      meshID: secure-mcm-ns-secure-mcm
+      meshID: secure-mcm
       multiCluster:
         clusterName: local-cluster
       network: local-cluster
@@ -612,19 +627,15 @@ metadata:
 spec:
   namespace: ${UNSECURE_CP_NS}
   values:
+    meshConfig:
+      trustDomain: unsecure-mcm
     global:
-      meshID: unsecure-mcm-ns-unsecure-mcm
+      meshID: unsecure-mcm
       multiCluster:
         clusterName: local-cluster
       network: local-cluster
 EOF
 ```
-
-> **Note:** If you need east-west gateways for cross-cluster service discovery, create
-> them after istiod is running. The OCM-native way to fan out Istio configuration
-> consistently across clusters is a `ManifestWorkReplicaSet` referencing a `Placement`
-> that selects the same clusters — this creates a per-cluster `ManifestWork` for each
-> cluster the Placement selects. This guide will not cover this topic.
 
 ## 8. (Optional) Create a standalone discovered Istio CR
 
@@ -904,3 +915,5 @@ oc delete namespace multicluster-mesh-system --ignore-not-found
 # Remove OSSM/Istio CRDs left behind by OLM (operator removal does not auto-delete CRDs)
 oc get crd -o name | grep -E 'sailoperator|istio' | xargs oc delete --ignore-not-found
 ```
+
+[addon-user-guide]: https://github.com/stolostron/multicluster-mesh-addon/blob/main/docs/user-guide.md

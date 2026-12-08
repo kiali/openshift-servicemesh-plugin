@@ -457,8 +457,10 @@ metadata:
 spec:
   namespace: ${secure_cp_ns}
   values:
+    meshConfig:
+      trustDomain: secure-mcm
     global:
-      meshID: secure-mcm-ns-secure-mcm
+      meshID: secure-mcm
       multiCluster:
         clusterName: local-cluster
       network: local-cluster
@@ -472,8 +474,10 @@ metadata:
 spec:
   namespace: ${unsecure_cp_ns}
   values:
+    meshConfig:
+      trustDomain: unsecure-mcm
     global:
-      meshID: unsecure-mcm-ns-unsecure-mcm
+      meshID: unsecure-mcm
       multiCluster:
         clusterName: local-cluster
       network: local-cluster
