@@ -20,6 +20,10 @@
 #   hack/fleet-mesh/setup-demo.sh install     # create all demo resources
 #   hack/fleet-mesh/setup-demo.sh uninstall   # remove all demo resources
 #
+#   Both commands target the current oc context. Pass --context <name> to
+#   switch to a specific context first; the context actually used (and its
+#   API server) is printed before anything runs.
+#
 # Prerequisites (checked automatically on install):
 #   - ACM 2.17 installed and MultiClusterHub in Running phase
 #   - Backend controller deployed in multicluster-mesh-system
@@ -601,6 +605,18 @@ uninstall() {
   oc label managedcluster local-cluster cluster.open-cluster-management.io/clusterset- 2>/dev/null || true
   oc delete managedclusterset demo-cluster-set --ignore-not-found 2>/dev/null || true
 
+  echo "=== Removing OSSM operator subscription, installplan, and CSV ==="
+  # Use fully-qualified OLM resource names: with ACM installed, the short name
+  # "subscription" resolves to ACM's subscriptions.apps.open-cluster-management.io
+  # and silently matches nothing. The subscription must go first or OLM reinstalls
+  # the operator; the installplan must go too or a reinstall skips CSV creation.
+  oc delete subscriptions.operators.coreos.com servicemesh-operator3 \
+    -n openshift-operators --ignore-not-found 2>/dev/null || true
+  oc delete installplans.operators.coreos.com -n openshift-operators \
+    --ignore-not-found 2>/dev/null || true
+  oc get csv -n openshift-operators -o name 2>/dev/null | grep servicemeshoperator3 \
+    | xargs oc delete --ignore-not-found 2>/dev/null || true
+
   echo "=== Removing OSSM/Istio CRDs (OLM does not auto-delete CRDs) ==="
   oc get crd -o name | grep -E 'sailoperator|istio' | xargs oc delete --ignore-not-found 2>/dev/null || true
 
@@ -610,7 +626,46 @@ uninstall() {
   echo "Done. All demo resources removed."
 }
 
-case "${1:-}" in
+# Resolve the target context: --context <name> switches to it (fail if it does
+# not exist); without the option the current context is used as-is. Either way
+# the script prints which context (and server) it is targeting, so a mis-aimed
+# run is visible before anything is created or deleted.
+TARGET_CONTEXT=""
+COMMAND=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --context)
+      [ $# -ge 2 ] || die "--context requires a context name argument"
+      TARGET_CONTEXT="$2"
+      shift 2
+      ;;
+    install|uninstall)
+      COMMAND="$1"
+      shift
+      ;;
+    *)
+      echo "Usage: $0 [--context <name>] {install|uninstall}" >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [ -z "${COMMAND}" ]; then
+  echo "Usage: $0 [--context <name>] {install|uninstall}" >&2
+  exit 1
+fi
+
+if [ -n "${TARGET_CONTEXT}" ]; then
+  oc config get-contexts -o name | grep -qx "${TARGET_CONTEXT}" \
+    || die "Context '${TARGET_CONTEXT}' not found in the kubeconfig"
+  oc config use-context "${TARGET_CONTEXT}"
+fi
+
+TARGET_CONTEXT=$(oc config current-context)
+TARGET_SERVER=$(oc whoami --show-server 2>/dev/null || echo "?")
+echo "=== Target context: ${TARGET_CONTEXT} (${TARGET_SERVER}) ==="
+
+case "${COMMAND}" in
   install)
     install
     ;;
@@ -618,7 +673,7 @@ case "${1:-}" in
     uninstall
     ;;
   *)
-    echo "Usage: $0 {install|uninstall}" >&2
+    echo "Usage: $0 [--context <name>] {install|uninstall}" >&2
     exit 1
     ;;
 esac
