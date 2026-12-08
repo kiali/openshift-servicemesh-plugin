@@ -73,8 +73,11 @@ cd plugin && yarn prettier        # Prettier
 cd plugin && yarn tsc --noEmit
 cd plugin && yarn test
 
-# Run Cypress E2E tests
-cd plugin && yarn cypress         # Interactive (GUI)
+# Run Playwright E2E tests (all NEW tests go here — the Cypress suite is frozen)
+cd plugin && yarn playwright:run  # Headless (core-1 and core-2)
+cd plugin && yarn playwright:ui   # Interactive UI mode
+
+# Run legacy Cypress E2E tests (debugging existing tests only — do not add new ones)
 cd plugin && yarn cypress:run     # Headless (core-1 and core-2)
 ```
 
@@ -99,26 +102,27 @@ openshift-servicemesh-plugin/
 ├── .github/workflows/           # CI, release, nightly, test image workflows
 ├── .claude/code-reviewer/       # Claude code-reviewer config + reference docs
 ├── .cursor/code-reviewer/       # Cursor code-reviewer config + reference docs
-├── deploy/docker/               # Dockerfiles (Cypress test image)
+├── deploy/docker/               # Dockerfiles (Cypress and Playwright test images)
 ├── hack/                        # Automation scripts
-│   ├── copy-frontend-src-to-ossmc.sh   # Sync Kiali UI to plugin/src/kiali/
+│   ├── copy-frontend-src-to-ossmc.sh   # Sync Kiali UI to plugin/src/kiali/ and e2e to plugin/e2e/
 │   ├── download-hack-scripts.sh        # Download Kiali hack/istio scripts
 │   ├── fleet-mesh/                     # Fleet Service Mesh demo cluster setup scripts
 │   └── update-version-string.sh        # Bump version across files
 ├── make/                        # Included Makefiles
 │   ├── Makefile.plugin.mk       # Plugin build, package, and quick-deploy targets
 │   ├── Makefile.cluster.mk      # Cluster image push/deploy targets
-│   ├── Makefile.container.mk    # Cypress test image build
+│   ├── Makefile.container.mk    # Cypress and Playwright test image builds
 │   └── Makefile.test.mk         # Local dev loop and test targets
 └── plugin/                      # Main application
     ├── package.json             # Dependencies, scripts, engine constraints
     ├── tsconfig.json            # TypeScript config with path aliases
     ├── webpack.config.ts        # Webpack 5 config
-    ├── cypress.config.ts        # Cypress E2E config
+    ├── cypress.config.ts        # Legacy Cypress E2E config (frozen suite)
+    ├── playwright.config.ts     # Playwright E2E config
     ├── console-extensions.ts    # OpenShift Console extension points
     ├── plugin-metadata.ts       # Plugin version metadata
     ├── manifest.yaml            # K8s deployment manifest
-    ├── eslint.config.mjs        # ESLint rules (excludes src/kiali)
+    ├── eslint.config.mjs        # ESLint rules (excludes src/kiali and vendored e2e)
     ├── .prettierrc.json         # Prettier config
     ├── .editorconfig            # EditorConfig
     ├── src/
@@ -137,9 +141,16 @@ openshift-servicemesh-plugin/
     │   │   ├── utils/           # IstioResources, KialiIntegration, Reducer
     │   │   └── i18n.ts          # i18n initialization
     │   └── kiali/               # ⚠ Vendored from kiali/kiali (DO NOT EDIT)
-    ├── cypress/                 # E2E tests
+    ├── e2e/                     # ★ Playwright E2E tests (all NEW tests go here)
+    │   ├── ossmc/               # ★ OSSMC-owned specs, pages, utils (console auth, routes)
+    │   ├── global-setup/        # ★ OSSMC-owned auth.setup.ts (Console OAuth login)
+    │   ├── tests/               # ⚠ Vendored from kiali/kiali frontend/e2e (DO NOT EDIT)
+    │   ├── pages/               # ⚠ Vendored from kiali/kiali frontend/e2e (DO NOT EDIT)
+    │   ├── utils/               # ⚠ Vendored from kiali/kiali frontend/e2e (DO NOT EDIT)
+    │   └── fixtures/            # ⚠ Vendored from kiali/kiali frontend/e2e (DO NOT EDIT)
+    ├── cypress/                 # Legacy Cypress E2E tests (frozen — no new tests)
     │   └── integration/
-    │       ├── openshift/       # ★ OSSMC-specific E2E tests
+    │       ├── openshift/       # OSSMC-specific legacy tests
     │       └── kiali/           # ⚠ Vendored from kiali/kiali (DO NOT EDIT)
     └── mock-server/             # Express mock API using MSW handlers
 ```
@@ -152,8 +163,9 @@ In the repository tree above, `★` marks plugin-owned code you edit in this rep
 - **`plugin/src/fleet-mesh/`** — Fleet Service Mesh perspective (multi-cluster meshes, control planes, ACM integration). Register routes in `fleet-mesh-extensions.ts` (imported by `console-extensions.ts`).
 - **`plugin/src/lite/`** — Istios/Kialis list pages in service mesh perspective (visible even when no Kiali is integrated with OSSMC). Register routes in `lite-extensions.ts` (imported by `console-extensions.ts`).
 - **`plugin/src/kiali/`** — Vendored copy of the Kiali UI. Synced via `hack/copy-frontend-src-to-ossmc.sh`. **Do not edit directly** — changes belong in the [kiali/kiali](https://github.com/kiali/kiali) repo.
+- **`plugin/e2e/`** — Playwright E2E suite. `plugin/e2e/ossmc/` and `plugin/e2e/global-setup/` are OSSMC-owned; `tests/`, `pages/`, `utils/`, and `fixtures/` are vendored from kiali/kiali `frontend/e2e/` via the sync script. **Do not edit the vendored subdirectories directly** — changes belong in the kiali/kiali repo.
 - **`plugin/cypress/integration/kiali/`** — Vendored Cypress tests from kiali/kiali. **Do not edit directly.**
-- **`plugin/cypress/integration/openshift/`** — OSSMC-specific E2E tests.
+- **`plugin/cypress/integration/openshift/`** — Legacy OSSMC-specific Cypress tests. Frozen — no new tests; new coverage goes to `plugin/e2e/ossmc/`.
 - **`hack/fleet-mesh/`** — Scripts and docs for standing up a Fleet Service Mesh demo cluster (see `hack/fleet-mesh/DEV-INSTALL.md`).
 
 ---
@@ -249,7 +261,7 @@ import { refForKialiIstio } from './IstioResources';
 - **Shared components**: Named export, can be class or functional
 - **Redux**: Class components use `connect()` + `mapDispatchToProps`; functional components use `store.getState()` or hooks
 - **Props**: Defined adjacent to the component, named `{ComponentName}Props` or `{ComponentName}ReduxProps`
-- **Testing hooks**: Use `data-test` attributes on interactive elements for Cypress selectors
+- **Testing hooks**: Use `data-test` attributes on interactive elements for E2E test selectors (Playwright `testIdAttribute`)
 
 #### Styling
 
@@ -272,7 +284,7 @@ Prettier and EditorConfig enforce formatting automatically via a pre-commit hook
 
 ### Linting
 
-ESLint lints `src/openshift/`, `src/fleet-mesh/`, `src/lite/`, and `cypress/`:
+ESLint lints `src/openshift/`, `src/fleet-mesh/`, `src/lite/`, `cypress/`, and the OSSMC-owned `e2e/ossmc/` + `e2e/global-setup/` directories (the vendored `e2e/tests|pages|utils|fixtures` trees are ignored):
 
 ```bash
 cd plugin && yarn lint
@@ -309,9 +321,35 @@ make test
 # or: cd plugin && yarn test
 ```
 
-Unit tests for plugin-owned code are co-located under `plugin/src/` as `*.test.ts` and `*.test.tsx` files (typically in `__tests__/` directories). The suite uses Rstest and is configured in `plugin/rstest.config.ts`. Kiali frontend unit tests (`__tests__/` under `frontend/src`) are not copied into `plugin/src/kiali/` during sync. Vendored Kiali E2E tests live under `plugin/cypress/integration/kiali/` and are run via Cypress (see below).
+Unit tests for plugin-owned code are co-located under `plugin/src/` as `*.test.ts` and `*.test.tsx` files (typically in `__tests__/` directories). The suite uses Rstest and is configured in `plugin/rstest.config.ts`. Kiali frontend unit tests (`__tests__/` under `frontend/src`) are not copied into `plugin/src/kiali/` during sync. Vendored Kiali e2e trees live under `plugin/cypress/integration/kiali/` (Cypress, legacy) and `plugin/e2e/` (Playwright), both run via the commands below.
 
-#### E2E Tests (Cypress + Cucumber)
+#### E2E Tests (Playwright)
+
+**No new Cypress tests.** All new e2e coverage must be written as Playwright tests in `plugin/e2e/` (OSSMC-owned tests in `plugin/e2e/ossmc/`). The Cypress suite is frozen until cutover — see [Writing New E2E Tests](#writing-new-e2e-tests). Read [`plugin/e2e/README.md`](plugin/e2e/README.md) before writing or porting tests.
+
+```bash
+cd plugin
+yarn playwright:install          # once, after yarn install
+yarn playwright:run              # core-1 + core-2 (headless)
+yarn playwright:run:ambient:junit # ambient + waypoint + waypoint-tracing
+yarn playwright:ui               # interactive UI mode
+```
+
+**Playwright projects** mirror the Cypress run scope `(@core-1 or @core-2 or @ambient or @waypoint or @waypoint-tracing) and not @skip-ossmc`: each project greps its tag and excludes `@skip-ossmc`. Suite membership comes from the native `tag` option on `test()` (values from `e2e/utils/suite-tags.ts`), never from titles alone.
+
+**Playwright environment variables:**
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `PLAYWRIGHT_BASE_URL` | `http://localhost:9000` | Console URL |
+| `PLAYWRIGHT_USERNAME` / `USERNAME` | `jenkins` | Console login user |
+| `PLAYWRIGHT_PASSWD` / `PASSWD` | — | Console login password (required when the login form is shown) |
+| `PLAYWRIGHT_AUTH_PROVIDER` / `AUTH_PROVIDER` | — | OAuth IdP to select when several are configured |
+| `PLAYWRIGHT_IGNORE_HTTPS_ERRORS` | auto for `https://` | Accept self-signed console certs |
+
+#### E2E Tests (Cypress — frozen, debugging only)
+
+The Cypress suite is **frozen**: do not add new scenarios, feature files, or step definitions. Use these commands only to debug or fix an existing failing Cypress test (or port it to Playwright).
 
 ```bash
 # Interactive mode
@@ -425,7 +463,7 @@ hack/copy-frontend-src-to-ossmc.sh
 hack/copy-frontend-src-to-ossmc.sh --source-ref v2.25.0
 ```
 
-This copies `frontend/src` → `plugin/src/kiali/` (excluding `__tests__/`, since OSSMC does not run vendored Kiali unit tests), locales, and Cypress tests → `plugin/cypress/integration/kiali/`.
+This copies `frontend/src` → `plugin/src/kiali/` (excluding `__tests__/`, since OSSMC does not run vendored Kiali unit tests), locales, Cypress tests → `plugin/cypress/integration/kiali/`, and the Playwright e2e tree → `plugin/e2e/` (rewriting a few kiali-isms for this repo; the OSSMC-owned `ossmc/` and `global-setup/` directories are not overwritten).
 
 ### Version Bumping
 
@@ -467,14 +505,14 @@ hack/update-version-string.sh v2.27.0
 
 1. Create the page component in `plugin/src/openshift/pages/` (functional `React.FC`, default export)
 2. Register the route in `plugin/console-extensions.ts`
-3. Add `data-test` attributes on key elements for Cypress
+3. Add `data-test` attributes on key elements for E2E tests
 4. Add i18n strings to `plugin/src/openshift/locales/*/translation.json`
 
 **Fleet Service Mesh perspective** (`plugin/src/fleet-mesh/`):
 
 1. Create the page component in `plugin/src/fleet-mesh/components/` (functional `React.FC`, default export)
 2. Register the route in `plugin/src/fleet-mesh/fleet-mesh-extensions.ts` and add a module entry in `fleet-mesh-modules.ts`
-3. Add `data-test` attributes on key elements for Cypress
+3. Add `data-test` attributes on key elements for E2E tests
 4. Add i18n strings (extracted to `plugin/src/openshift/locales/` via `yarn i18n`)
 
 **Istios/Kialis menus** (`plugin/src/lite/`):
@@ -551,65 +589,67 @@ import { t } from 'i18next';
 
 ## Writing New E2E Tests
 
-OSSMC-specific E2E tests live in `plugin/cypress/integration/openshift/`. Tests under `plugin/cypress/integration/kiali/` are vendored and must **not** be edited.
+**Do not write new Cypress tests.** All new e2e coverage goes into `plugin/e2e/` as Playwright tests. The Cypress suite under `plugin/cypress/` is frozen until cutover — existing Cypress tests may be fixed in place only to keep CI green, or better, ported to Playwright.
 
-### Step 1: Create a Feature File
+Before writing tests, read [`plugin/e2e/README.md`](plugin/e2e/README.md). It documents the layout, the sync relationship with kiali/kiali, the run commands, and the environment variables.
 
-Create a `.feature` file using Gherkin syntax:
+### Where Tests Go
 
-```gherkin
-# plugin/cypress/integration/openshift/featureFiles/my-feature.feature
-@core-1
-Feature: My Feature
+- **OSSMC-owned tests** — `plugin/e2e/ossmc/tests/` (specs), `plugin/e2e/ossmc/pages/` (page objects), `plugin/e2e/ossmc/utils/` (console auth, console routes, hack-scripts, kialiUrl adapter). This is where new OSSMC-specific coverage goes.
+- **Vendored kiali tests** — `plugin/e2e/tests/`, `plugin/e2e/pages/`, `plugin/e2e/utils/`, `plugin/e2e/fixtures/`. Synced from kiali/kiali `frontend/e2e/` via `hack/copy-frontend-src-to-ossmc.sh`. **Do not edit directly** — changes belong in the kiali/kiali repo.
+- **Auth setup** — `plugin/e2e/global-setup/auth.setup.ts` (OSSMC-owned): OpenShift Console OAuth login, persists `storageState` for the suite projects.
 
-  Background:
-    Given user is at administrator perspective
+### Step 1: Write the Spec
 
-  @my-feature
-  Scenario: User sees the widget panel
-    When user navigates to the "overview" page
-    Then user sees the "widget-panel" element
-```
-
-### Step 2: Create Step Definitions
-
-Create a matching step definitions file:
+Create a spec in `plugin/e2e/ossmc/tests/`, using the shared fixtures and page objects:
 
 ```typescript
-// plugin/cypress/integration/openshift/common/my-feature.ts
-import { Given, When, Then } from '@badeball/cypress-cucumber-preprocessor';
+// plugin/e2e/ossmc/tests/my-feature.spec.ts
+import { test } from '../fixtures/ossmcFixtures';
+import { core1 } from '../../utils/suite-tags';
 
-Given('user is at administrator perspective', () => {
-  cy.visit('/');
-});
+test.describe('My feature', () => {
+  test.beforeEach(async ({ ossmcSidebarPage }) => {
+    await ossmcSidebarPage.open();
+  });
 
-When('user navigates to the {string} page', (page: string) => {
-  cy.visit(`/${page}`);
-});
-
-Then('user sees the {string} element', (testId: string) => {
-  cy.get(`[data-test="${testId}"]`).should('be.visible');
+  test('User sees the widget panel', core1, async ({ ossmcSidebarPage }) => {
+    await ossmcSidebarPage.navigateTo('Overview');
+    await expect(ossmcSidebarPage.page.getByTestId('widget-panel')).toBeVisible();
+  });
 });
 ```
 
-### Step 3: Tag Properly
+### Step 2: Tag the Suite
 
-- Add a suite tag (`@smoke`, `@core-1`, or `@core-2`)
-- Add `@bookinfo-app` if the test requires sample apps
-- Add `@ambient`, `@waypoint`, or `@waypoint-tracing` for ambient mesh scenarios
+Use Playwright's native `tag` option with values from `e2e/utils/suite-tags.ts` (`core1`, `core2`, ambient/waypoint tags). Projects grep these tags and exclude `@skip-ossmc`. Never embed suite membership only in test titles.
+
+### Step 3: Follow the Kiali Playwright Conventions
+
+The vendored tree follows the kiali/kiali Playwright conventions, and OSSMC-owned code must too:
+
+- Trust auto-wait — no `waitForTimeout`, no retry loops, no Cypress patterns
+- Web-first assertions (`await expect(locator).…`)
+- `getByRole` / `getByTestId` selectors (`testIdAttribute` is `data-test`), not PF internal classes or DOM structure
+- Console-specific navigation goes through the `console-routes.ts` / `kialiUrl.ts` adapters, never hard-coded standalone `/console/` paths
 
 ### Step 4: Run and Validate
 
+Point the suite at an OpenShift Console serving the plugin (e.g. `make start` + `make start-console`, default `http://localhost:9000`), then:
+
 ```bash
-# Interactive mode (select your feature file)
-cd plugin && yarn cypress
-
-# Headless
-cd plugin && yarn cypress:run
-
-# Debug a single spec (tag with @selected temporarily)
-cd plugin && yarn cypress --spec "cypress/integration/openshift/featureFiles/my-feature.feature"
+cd plugin
+yarn playwright:install                              # once
+yarn playwright:test --grep "widget panel"           # single test
+yarn playwright:ui                                   # interactive UI mode (watch, trace, locator picker)
+yarn playwright:run                                  # core-1 + core-2, as CI runs them
 ```
+
+`yarn playwright:ui` is the debugging workhorse: re-runs on save, shows the action log, and lets you copy working locator expressions directly.
+
+### Maintaining Existing Cypress Tests (frozen)
+
+The Cypress suite under `plugin/cypress/` is frozen — do not add scenarios, feature files, or step definitions. To debug an existing failing Cypress test, use the commands in [E2E Tests (Cypress — frozen, debugging only)](#e2e-tests-cypress--frozen-debugging-only); to add equivalent coverage, write a Playwright test as described above.
 
 ---
 
@@ -635,9 +675,9 @@ git add -u && git commit
 
 ### Vendored files appear in `git diff`
 
-If `plugin/src/kiali/` or `plugin/cypress/integration/kiali/` shows up with changes, someone likely ran `hack/copy-frontend-src-to-ossmc.sh`. These changes should be committed as a separate "sync Kiali frontend" commit.
+If `plugin/src/kiali/`, `plugin/cypress/integration/kiali/`, or the vendored subdirectories of `plugin/e2e/` show up with changes, someone likely ran `hack/copy-frontend-src-to-ossmc.sh`. These changes should be committed as a separate "sync Kiali frontend" commit.
 
-### Cypress tests fail with "element not found"
+### Legacy Cypress tests fail with "element not found"
 
 - Ensure selectors use `[data-test="..."]` attributes, not CSS classes or DOM structure
 - Check whether the element is within an iframe (iframes are not accessible by default in Cypress)
@@ -659,9 +699,11 @@ If `plugin/src/kiali/` or `plugin/cypress/integration/kiali/` shows up with chan
 | Type check | `make typecheck` (or: `cd plugin && yarn tsc --noEmit`) |
 | Unit tests | `make test` (or: `cd plugin && yarn test`) |
 | Extract i18n strings | `cd plugin && yarn i18n` |
-| Cypress (interactive) | `cd plugin && yarn cypress` |
-| Cypress (headless) | `cd plugin && yarn cypress:run` |
-| Cypress (JUnit) | `cd plugin && yarn cypress:run:junit` |
+| Playwright (headless, core-1 + core-2) | `cd plugin && yarn playwright:run` |
+| Playwright (interactive UI mode) | `cd plugin && yarn playwright:ui` |
+| Playwright (single test) | `cd plugin && yarn playwright:test --grep "<test name>"` |
+| Playwright (ambient suites) | `cd plugin && yarn playwright:run:ambient:junit` |
+| Legacy Cypress (frozen — debugging only) | `cd plugin && yarn cypress:run` |
 | Container image build | `make build-plugin-image` |
 | Deploy to cluster (quay.io latest image) | `make deploy-plugin enable-plugin` |
 | Build, push, and deploy a dev image (no operator) | `make cluster-deploy` |
@@ -734,9 +776,9 @@ Before submitting a PR, verify:
 
 1. **Lint passes**: `cd plugin && yarn lint` reports no errors
 2. **Build succeeds**: `cd plugin && yarn build` completes without errors
-3. **Vendored code is untouched**: No modifications inside `plugin/src/kiali/` or `plugin/cypress/integration/kiali/`
+3. **Vendored code is untouched**: No modifications inside `plugin/src/kiali/`, `plugin/cypress/integration/kiali/`, or the vendored subdirectories of `plugin/e2e/` (`tests/`, `pages/`, `utils/`, `fixtures/`)
 4. **New strings are extracted**: If you added user-facing text, run `yarn i18n`
-5. **Cypress selectors use `data-test`**: Not CSS classes or DOM structure
+5. **E2E selectors use `data-test`**: Not CSS classes or DOM structure. New e2e tests are Playwright tests in `plugin/e2e/ossmc/` — never new Cypress tests
 6. **No `var` declarations**: Use `const` or `let`
 7. **Export conventions**: Default exports only for page components (SDK requirement); named exports everywhere else
 8. **Comments explain "why"**: Remove any comments that restate what the code does
@@ -757,6 +799,7 @@ Before submitting a PR, verify:
 - [Kiali Documentation](https://kiali.io/docs/) — Upstream Kiali concepts and architecture
 - [OpenShift Console Dynamic Plugins](https://github.com/openshift/console/tree/master/frontend/packages/console-dynamic-plugin-sdk) — SDK reference for dynamic plugin development
 - [PatternFly v6](https://www.patternfly.org/) — UI component library
-- [Cypress Cucumber Preprocessor](https://github.com/badeball/cypress-cucumber-preprocessor) — BDD testing framework used for E2E tests
+- [Playwright](https://playwright.dev/) — E2E testing framework (all new e2e tests)
+- [Cypress Cucumber Preprocessor](https://github.com/badeball/cypress-cucumber-preprocessor) — BDD framework for the legacy (frozen) Cypress suite
 - [typestyle](https://typestyle.github.io/) — CSS-in-JS library used for component styles
 - [Code Reviewer Plugin](https://github.com/openshift-service-mesh/ci-utils/tree/main/plugins/code-reviewer) — Source and docs for the AI code review pipeline
