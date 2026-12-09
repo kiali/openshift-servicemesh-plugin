@@ -24,6 +24,11 @@
 #   switch to a specific context first; the context actually used (and its
 #   API server) is printed before anything runs.
 #
+#   The demo Istio control planes are trimmed (pilot: 1 replica, no HPA, 512Mi
+#   request) by default, for resource-limited clusters such as CRC. Pass
+#   --reduce-resources false (or -rr false) to keep the Sail defaults (2Gi
+#   istiods with HPAs). Install only.
+#
 # Prerequisites (checked automatically on install):
 #   - ACM 2.17 installed and MultiClusterHub in Running phase
 #   - Backend controller deployed in multicluster-mesh-system
@@ -48,6 +53,7 @@
 set -uo pipefail
 
 RECONCILE_TIMEOUT="${RECONCILE_TIMEOUT:-300}"
+REDUCE_RESOURCES=true
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -391,6 +397,25 @@ EOF
 }
 
 install_discovered() {
+  # Sail defaults istiod to 2Gi requests and creates an HPA that scales the
+  # deployment past replicaCount; on resource-limited clusters (e.g. CRC)
+  # both keep the control planes and anything else from scheduling.
+  # --reduce-resources gives every demo control plane the same modest
+  # footprint the multicluster script gives its discovered control planes.
+  local pilot_values=""
+  if [ "${REDUCE_RESOURCES}" = true ]; then
+    pilot_values=$(cat <<'EOF'
+    pilot:
+      replicaCount: 1
+      autoscaleEnabled: false
+      resources:
+        requests:
+          cpu: 100m
+          memory: 512Mi
+EOF
+)
+  fi
+
   echo "=== Creating standalone discovered Istio CR ==="
   echo "  (OSSM operator subscription was created in install_meshes)"
   echo "  Waiting for OSSM operator CRD to be available..."
@@ -423,7 +448,7 @@ EOF
 
   oc create namespace istio-discovered --dry-run=client -o yaml | oc apply -f -
 
-  oc apply -f - <<'EOF' || die "Failed to create discovered Istio CR"
+  oc apply -f - <<EOF || die "Failed to create discovered Istio CR"
 apiVersion: sailoperator.io/v1
 kind: Istio
 metadata:
@@ -436,6 +461,7 @@ spec:
       multiCluster:
         clusterName: local-cluster
       network: network-standalone
+${pilot_values}
 EOF
   echo "  [ok] Standalone Istio CR created"
 
@@ -468,6 +494,7 @@ spec:
       multiCluster:
         clusterName: local-cluster
       network: local-cluster
+${pilot_values}
 EOF
 
   oc apply -f - <<EOF || die "Failed to create unsecure-cp Istio CR"
@@ -485,6 +512,7 @@ spec:
       multiCluster:
         clusterName: local-cluster
       network: local-cluster
+${pilot_values}
 EOF
   echo "  [ok] MCM-managed Istio CRs created (secure-cp, unsecure-cp)"
 }
@@ -554,6 +582,29 @@ install() {
   echo "Done."
   echo "  ACM Search may take 1-2 minutes to index the Istio CRs."
   echo "  Once Istio CRs reach Ready, sidecars will be injected in labeled namespaces."
+
+  print_urls
+}
+
+# Prints the URLs a user needs after a run. The OpenShift console always
+# prints; Kiali (DEV-INSTALL step 10) and mesh-hello (step 11) are optional
+# installs, so their routes only print when they exist.
+print_urls() {
+  local console_url kiali_routes hello_route
+  console_url=$(oc whoami --show-console 2>/dev/null || true)
+
+  echo ""
+  echo "=== URLs ==="
+  echo "  OpenShift Console: ${console_url:-unavailable}"
+
+  kiali_routes=$(oc get route kiali -A \
+    -o jsonpath='{range .items[*]}  Kiali ({.metadata.namespace}): https://{.spec.host}{"\n"}{end}' \
+    2>/dev/null || true)
+  [ -n "${kiali_routes}" ] && echo "${kiali_routes}"
+
+  hello_route=$(oc get route mesh-hello-secure-mcm -n secure-mcm-testapp \
+    -o jsonpath='  mesh-hello demo: http://{.spec.host}{"\n"}' 2>/dev/null || true)
+  [ -n "${hello_route}" ] && echo "${hello_route}"
 }
 
 uninstall() {
@@ -624,6 +675,8 @@ uninstall() {
 
   echo ""
   echo "Done. All demo resources removed."
+
+  print_urls
 }
 
 # Resolve the target context: --context <name> switches to it (fail if it does
@@ -639,19 +692,26 @@ while [ $# -gt 0 ]; do
       TARGET_CONTEXT="$2"
       shift 2
       ;;
+    --reduce-resources|-rr)
+      [ $# -ge 2 ] || die "--reduce-resources requires true or false"
+      case "$2" in
+        true|false) REDUCE_RESOURCES="$2"; shift 2 ;;
+        *) die "--reduce-resources requires true or false (got: $2)" ;;
+      esac
+      ;;
     install|uninstall)
       COMMAND="$1"
       shift
       ;;
     *)
-      echo "Usage: $0 [--context <name>] {install|uninstall}" >&2
+      echo "Usage: $0 [--context <name>] [--reduce-resources <true|false>] {install|uninstall}" >&2
       exit 1
       ;;
   esac
 done
 
 if [ -z "${COMMAND}" ]; then
-  echo "Usage: $0 [--context <name>] {install|uninstall}" >&2
+  echo "Usage: $0 [--context <name>] [--reduce-resources <true|false>] {install|uninstall}" >&2
   exit 1
 fi
 
@@ -664,6 +724,7 @@ fi
 TARGET_CONTEXT=$(oc config current-context)
 TARGET_SERVER=$(oc whoami --show-server 2>/dev/null || echo "?")
 echo "=== Target context: ${TARGET_CONTEXT} (${TARGET_SERVER}) ==="
+echo "=== Reduce resources: ${REDUCE_RESOURCES} ==="
 
 case "${COMMAND}" in
   install)
@@ -673,7 +734,7 @@ case "${COMMAND}" in
     uninstall
     ;;
   *)
-    echo "Usage: $0 [--context <name>] {install|uninstall}" >&2
+    echo "Usage: $0 [--context <name>] [--reduce-resources <true|false>] {install|uninstall}" >&2
     exit 1
     ;;
 esac
