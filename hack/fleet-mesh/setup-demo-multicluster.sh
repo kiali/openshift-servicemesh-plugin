@@ -13,6 +13,8 @@
 #   --install-ossmc <targets>     hub, spoke, both, or none (default: both; install only)
 #   --install-mesh-hello <bool>   Deploy mesh-hello on hub/spoke (default: true; install only)
 #   --enable-observability <bool> Enable secure-mcm metrics when mesh-hello is installed (default: false; install only)
+#   --reduce-resources (-rr)      Trim MCM istiod requests to 512Mi / 1 replica / no HPA
+#                                 for resource-limited clusters (default: false; install only)
 #   --manage-acm-install <bool>   true: install/remove ACM on hub; false: assume ACM exists (default: true)
 #   --acm-channel <channel>       ACM operator channel (default: latest packagemanifest)
 #   --kiali-repo <path>           Path to kiali server repo
@@ -40,6 +42,7 @@ INSTALL_KIALI="${INSTALL_KIALI:-spoke}"
 INSTALL_OSSMC="${INSTALL_OSSMC:-both}"
 INSTALL_MESH_HELLO=true
 ENABLE_OBSERVABILITY=false
+REDUCE_RESOURCES=false
 MANAGE_ACM_INSTALL=true
 ACM_CHANNEL=""
 PLUGIN_REPO="${PLUGIN_REPO:-$(cd "${SCRIPT_DIR}/../.." && pwd)}"
@@ -294,6 +297,8 @@ Options:
   --install-ossmc <targets>     hub, spoke, both, or none (default: both; install only)
   --install-mesh-hello <bool>   Deploy mesh-hello on hub/spoke (default: true; install only)
   --enable-observability <bool> Enable secure-mcm metrics when mesh-hello is installed (default: false; install only)
+  --reduce-resources, -rr       Trim MCM istiod requests to 512Mi / 1 replica / no HPA
+                                for resource-limited clusters (default: false; install only)
   --manage-acm-install <bool>   true: install/remove ACM on hub; false: assume ACM exists (default: true)
   --acm-channel <channel>       ACM operator channel (default: latest)
   --kiali-repo <path>           Path to kiali server repo
@@ -328,6 +333,14 @@ parse_args() {
           *) error "--enable-observability requires true or false" ;;
         esac
         ;;
+      --reduce-resources)
+        # Accepts an optional true/false value; a bare flag means true.
+        case "${2:-}" in
+          true|false) REDUCE_RESOURCES="${2,,}"; shift 2 ;;
+          *) REDUCE_RESOURCES=true; shift ;;
+        esac
+        ;;
+      -rr) REDUCE_RESOURCES=true; shift ;;
       --manage-acm-install)
         case "${2,,}" in
           true|false) MANAGE_ACM_INSTALL="${2,,}"; shift 2 ;;
@@ -1146,6 +1159,25 @@ install_mesh_istio_policy() {
   local placement=$3
   local istio_name=$4
 
+  # Sail defaults istiod to 2Gi requests and creates an HPA that scales the
+  # deployment past replicaCount; on resource-limited clusters (a hub already
+  # running ACM plus observability) both keep the control planes and anything
+  # else from scheduling. --reduce-resources gives the MCM istiods the same
+  # modest footprint the discovered demo control planes already use.
+  local pilot_values=""
+  if [ "${REDUCE_RESOURCES}" = true ]; then
+    pilot_values=$(cat <<'EOF'
+                    pilot:
+                      replicaCount: 1
+                      autoscaleEnabled: false
+                      resources:
+                        requests:
+                          cpu: 100m
+                          memory: 512Mi
+EOF
+)
+  fi
+
   info "=== Creating Istio control plane policy for ${mesh} ==="
   oc_hub apply -n "${ns}" -f - <<EOF
 apiVersion: policy.open-cluster-management.io/v1
@@ -1182,6 +1214,7 @@ spec:
                       multiCluster:
                         clusterName: '{{hub .ManagedClusterName hub}}'
                       network: '{{hub (index .ManagedClusterLabels "topology.istio.io/network") | default .ManagedClusterName hub}}'
+${pilot_values}
     - objectDefinition:
         apiVersion: policy.open-cluster-management.io/v1
         kind: ConfigurationPolicy
@@ -1456,7 +1489,10 @@ verify_install() {
   info "ACM Search may take 1-2 minutes to index Istio CRs."
 }
 
-print_console_urls() {
+# Prints the URLs a user needs after a run: the OpenShift consoles, and on
+# install also the Kiali UI (on the clusters it was installed on) and the
+# mesh-hello demo app (when deployed).
+print_demo_urls() {
   local hub_console spoke_console
   hub_console=$(oc_hub whoami --show-console 2>/dev/null || true)
   spoke_console=$(oc_spoke whoami --show-console 2>/dev/null || true)
@@ -1465,6 +1501,33 @@ print_console_urls() {
   info "OpenShift Console URLs:"
   info "  Hub (${HUB_CTX}):     ${hub_console:-unavailable}"
   info "  Spoke (${SPOKE_CTX}): ${spoke_console:-unavailable}"
+
+  # Everything below is deleted by uninstall, so it is only printed on install.
+  [ "${COMMAND}" = install ] || return 0
+
+  local cluster ctx kiali_url hello_url
+  if cluster_selected hub "${INSTALL_KIALI}" || cluster_selected spoke "${INSTALL_KIALI}"; then
+    echo ""
+    info "Kiali URLs:"
+    for cluster in hub spoke; do
+      cluster_selected "${cluster}" "${INSTALL_KIALI}" || continue
+      ctx="${HUB_CTX}"; [ "${cluster}" = spoke ] && ctx="${SPOKE_CTX}"
+      kiali_url=$(oc_for_ctx "${ctx}" get route kiali -n "${KIALI_NAMESPACE}" \
+        -o jsonpath='https://{.spec.host}' 2>/dev/null || true)
+      info "  ${cluster} (${ctx}): ${kiali_url:-unavailable}"
+    done
+  fi
+
+  if [ "${INSTALL_MESH_HELLO}" = true ]; then
+    echo ""
+    info "mesh-hello demo URLs (auto-refreshing test app):"
+    for cluster in hub spoke; do
+      ctx="${HUB_CTX}"; [ "${cluster}" = spoke ] && ctx="${SPOKE_CTX}"
+      hello_url=$(oc_for_ctx "${ctx}" get route mesh-hello-secure-mcm -n secure-mcm-testapp \
+        -o jsonpath='http://{.spec.host}' 2>/dev/null || true)
+      info "  ${cluster} (${ctx}): ${hello_url:-unavailable}"
+    done
+  fi
 }
 
 preflight_install() {
@@ -1508,7 +1571,7 @@ do_install() {
   verify_install
   install_mesh_hello
   install_mesh_observability
-  print_console_urls
+  print_demo_urls
 }
 
 # Defaults KIALI_NAMESPACE to the secure-mcm control plane namespace when the
@@ -1769,7 +1832,7 @@ do_uninstall() {
   fi
 
   info "Done. Demo resources removed."
-  print_console_urls
+  print_demo_urls
 }
 
 cleanup() {
@@ -1788,6 +1851,7 @@ info "install-ossmc:      ${INSTALL_OSSMC}"
 info "manage-acm-install: ${MANAGE_ACM_INSTALL}"
 info "install-mesh-hello: ${INSTALL_MESH_HELLO}"
 info "enable-observability: ${ENABLE_OBSERVABILITY}"
+info "reduce-resources:   ${REDUCE_RESOURCES}"
 
 case "${COMMAND}" in
   install) do_install ;;

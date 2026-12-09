@@ -736,7 +736,7 @@ EOF
             if test("(^|\\n)[[:space:]]*enableUserWorkload:") then
               gsub("enableUserWorkload:[[:space:]]*[^\\n]*";
                    "enableUserWorkload: true")
-            else . + "\\nenableUserWorkload: true\\n" end)' | oc_cluster apply -f -
+            else . + "\nenableUserWorkload: true\n" end)' | oc_cluster apply -f -
   fi
 
   wait_for "UWM prometheus Ready" "${TIMEOUT}" "uwm_is_ready"

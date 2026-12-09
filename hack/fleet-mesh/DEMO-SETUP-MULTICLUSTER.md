@@ -17,6 +17,9 @@
 > ./hack/fleet-mesh/setup-demo-multicluster.sh \
 >   --install-kiali hub --install-ossmc hub install
 >
+> # Resource-limited clusters — trim MCM istiod requests (512Mi, 1 replica, no HPA)
+> ./hack/fleet-mesh/setup-demo-multicluster.sh -rr install
+>
 > # Full teardown (removes ACM when --manage-acm-install true, the default)
 > ./hack/fleet-mesh/setup-demo-multicluster.sh uninstall
 >
