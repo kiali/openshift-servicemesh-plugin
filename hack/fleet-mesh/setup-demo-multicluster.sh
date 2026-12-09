@@ -13,8 +13,8 @@
 #   --install-ossmc <targets>     hub, spoke, both, or none (default: both; install only)
 #   --install-mesh-hello <bool>   Deploy mesh-hello on hub/spoke (default: true; install only)
 #   --enable-observability <bool> Enable secure-mcm metrics when mesh-hello is installed (default: false; install only)
-#   --reduce-resources (-rr)      Trim MCM istiod requests to 512Mi / 1 replica / no HPA
-#                                 for resource-limited clusters (default: false; install only)
+#   --reduce-resources <bool>     Trim MCM istiod requests to 512Mi / 1 replica / no HPA
+#                                 for resource-limited clusters (-rr <bool>; default: false; install only)
 #   --manage-acm-install <bool>   true: install/remove ACM on hub; false: assume ACM exists (default: true)
 #   --acm-channel <channel>       ACM operator channel (default: latest packagemanifest)
 #   --kiali-repo <path>           Path to kiali server repo
@@ -297,8 +297,9 @@ Options:
   --install-ossmc <targets>     hub, spoke, both, or none (default: both; install only)
   --install-mesh-hello <bool>   Deploy mesh-hello on hub/spoke (default: true; install only)
   --enable-observability <bool> Enable secure-mcm metrics when mesh-hello is installed (default: false; install only)
-  --reduce-resources, -rr       Trim MCM istiod requests to 512Mi / 1 replica / no HPA
-                                for resource-limited clusters (default: false; install only)
+  --reduce-resources <bool>     Trim MCM istiod requests to 512Mi / 1 replica / no HPA
+                                for resource-limited clusters; -rr <bool> shorthand
+                                (default: false; install only)
   --manage-acm-install <bool>   true: install/remove ACM on hub; false: assume ACM exists (default: true)
   --acm-channel <channel>       ACM operator channel (default: latest)
   --kiali-repo <path>           Path to kiali server repo
@@ -333,14 +334,13 @@ parse_args() {
           *) error "--enable-observability requires true or false" ;;
         esac
         ;;
-      --reduce-resources)
-        # Accepts an optional true/false value; a bare flag means true.
-        case "${2:-}" in
+      --reduce-resources|-rr)
+        [ $# -ge 2 ] || error "--reduce-resources requires true or false"
+        case "${2,,}" in
           true|false) REDUCE_RESOURCES="${2,,}"; shift 2 ;;
-          *) REDUCE_RESOURCES=true; shift ;;
+          *) error "--reduce-resources requires true or false (got: ${2})" ;;
         esac
         ;;
-      -rr) REDUCE_RESOURCES=true; shift ;;
       --manage-acm-install)
         case "${2,,}" in
           true|false) MANAGE_ACM_INSTALL="${2,,}"; shift 2 ;;

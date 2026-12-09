@@ -73,6 +73,7 @@ SCRAPE_INTERVAL="5m"
 WAIT_FOR_METRICS=false
 TIMEOUT=1200
 DRY_RUN=false
+REDUCE_RESOURCES=true
 RESTORE_KIALI_PROM=true
 REMOVE_HUB_OBS=false
 COLLECTION_MODE="mcoa"
@@ -172,6 +173,11 @@ Other options:
   --scrape-interval DUR       Kiali thanos_proxy scrape interval (default: 5m)
   --wait-for-metrics          Block until istio_* metrics appear in backend
   --timeout SECS              Wait timeout (default: 1200)
+  --reduce-resources <bool>   Shrink MCO storage sizes when this script creates
+                              the MultiClusterObservability CR (10Gi Thanos
+                              volumes become 2Gi; for small disks e.g. CRC).
+                              No effect when MCO already exists
+                              (default: true; -rr <bool> shorthand)
   --dry-run                   Print actions without applying
   --restore-kiali-prometheus  true|false on uninstall (default: true)
   --remove-hub-observability  Also remove hub MCO/SeaweedFS on uninstall (lab only)
@@ -236,6 +242,13 @@ parse_args() {
       --scrape-interval) SCRAPE_INTERVAL="${2:?'--scrape-interval requires a value'}"; shift 2 ;;
       --wait-for-metrics) WAIT_FOR_METRICS=true; shift ;;
       --timeout) TIMEOUT="${2:?'--timeout requires a value'}"; shift 2 ;;
+      --reduce-resources|-rr)
+        [ $# -ge 2 ] || die "--reduce-resources requires true or false"
+        case "$2" in
+          true|false) REDUCE_RESOURCES="$2"; shift 2 ;;
+          *) die "--reduce-resources requires true or false (got: $2)" ;;
+        esac
+        ;;
       --dry-run) DRY_RUN=true; shift ;;
       --restore-kiali-prometheus)
         case "${2:-}" in
@@ -579,6 +592,15 @@ EOF
   fi
 
   if ! oc_hub get mco observability >/dev/null 2>&1; then
+    # The default Thanos volumes need ~30GB of PVs; --reduce-resources shrinks
+    # them for small disks (e.g. CRC). Only applies when this script creates
+    # the MCO — an existing MultiClusterObservability is left untouched.
+    local compact_storage="10Gi" receive_storage="10Gi" store_storage="10Gi"
+    if [ "${REDUCE_RESOURCES}" = true ]; then
+      compact_storage="2Gi"
+      receive_storage="2Gi"
+      store_storage="2Gi"
+    fi
     oc_hub apply -f - <<EOF
 apiVersion: observability.open-cluster-management.io/v1beta2
 kind: MultiClusterObservability
@@ -591,10 +613,10 @@ spec:
       name: thanos-object-storage
       key: thanos.yaml
     alertmanagerStorageSize: 1Gi
-    compactStorageSize: 10Gi
-    receiveStorageSize: 10Gi
+    compactStorageSize: ${compact_storage}
+    receiveStorageSize: ${receive_storage}
     ruleStorageSize: 1Gi
-    storeStorageSize: 10Gi
+    storeStorageSize: ${store_storage}
   advanced:
     retentionConfig:
       retentionResolution1h: ${RETENTION_PERIOD}
