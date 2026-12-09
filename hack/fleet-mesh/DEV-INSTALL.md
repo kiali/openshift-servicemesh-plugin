@@ -565,7 +565,7 @@ and the [addon user guide][addon-user-guide] — policies apply the same CRs fro
 with hub templates resolving the per-cluster values, plus the east-west gateways the
 multi-network topology needs).
 
-Two values contracts to get right, whichever path you use:
+Three values contracts to get right, whichever path you use:
 
 - **The mesh name is both the `meshID` and the CA trust domain** — the addon derives the
   trust domain from the `MultiClusterMesh` name, so the Istio CR must set
@@ -574,6 +574,15 @@ Two values contracts to get right, whichever path you use:
 - `namespace` = `status.controlPlaneNamespace` from the mesh, `multiCluster.clusterName`
   = the ManagedCluster name, `network` = the cluster's `topology.istio.io/network` label
   (defaults to the cluster name).
+- **Scope each istiod with `values.meshConfig.discoverySelectors`** — this demo runs
+  several independent meshes (with different CAs) on one cluster, and each istiod
+  otherwise writes its root certificate into the `istio-ca-root-cert` ConfigMap of
+  *every* namespace. The istiods then endlessly overwrite each other's ConfigMaps, and
+  a pod whose sidecar mounts the ConfigMap while a foreign root is in it stays stuck in
+  `Init` with `x509: certificate signed by unknown authority` errors. Give each mesh a
+  disjoint set: its control plane namespace plus every namespace its workloads run in
+  (e.g. `secure-mcm-testapp` for mesh-hello). `setup-demo.sh` sets these automatically;
+  add them by hand if you create the Istio CRs yourself.
 
 ```bash
 # Create the cluster-wide IstioCNI (required before any Istio CR will become Ready)
@@ -611,6 +620,13 @@ spec:
   values:
     meshConfig:
       trustDomain: secure-mcm
+      discoverySelectors:
+      - matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+          - ${SECURE_CP_NS}
+          - secure-mcm-testapp # every namespace this mesh's workloads run in
     global:
       meshID: secure-mcm
       multiCluster:
@@ -629,6 +645,13 @@ spec:
   values:
     meshConfig:
       trustDomain: unsecure-mcm
+      discoverySelectors:
+      - matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+          - ${UNSECURE_CP_NS}
+          - unsecure-mcm-testapp
     global:
       meshID: unsecure-mcm
       multiCluster:
@@ -655,6 +678,13 @@ metadata:
 spec:
   namespace: istio-discovered
   values:
+    meshConfig:
+      discoverySelectors:
+      - matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+          - istio-discovered
     global:
       meshID: standalone-mesh
       multiCluster:
