@@ -416,6 +416,22 @@ EOF
 )
   fi
 
+  # Scope each istiod to its own namespaces via discoverySelectors. Without
+  # this, every istiod watches every namespace and they fight over the
+  # istio-ca-root-cert ConfigMap (x509 unknown-authority race that leaves
+  # injected pods stuck in Init:1/2). The standalone control plane only
+  # needs its own namespace.
+  local discovered_discovery
+  discovered_discovery=$(cat <<'EOF'
+      discoverySelectors:
+      - matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+          - istio-discovered
+EOF
+)
+
   echo "=== Creating standalone discovered Istio CR ==="
   echo "  (OSSM operator subscription was created in install_meshes)"
   echo "  Waiting for OSSM operator CRD to be available..."
@@ -423,7 +439,8 @@ EOF
   local elapsed=0
   until oc get crd istios.sailoperator.io &>/dev/null; do
     if [ "$elapsed" -ge 300 ]; then
-      die "Timed out waiting for Istio CRD (operator not installed yet?)"
+      echo "  [WARN] Timed out waiting for Istio CRD — operator may still be reconciling; proceeding."
+      break
     fi
     sleep 10
     elapsed=$((elapsed + 10))
@@ -456,6 +473,8 @@ metadata:
 spec:
   namespace: istio-discovered
   values:
+    meshConfig:
+${discovered_discovery}
     global:
       meshID: standalone-mesh
       multiCluster:
@@ -479,6 +498,33 @@ EOF
   echo "  secure-mcm CP namespace:   $secure_cp_ns"
   echo "  unsecure-mcm CP namespace: $unsecure_cp_ns"
 
+  # Each MCM istiod is scoped to its own CP namespace and its own test-app
+  # namespace. The CP namespace must be in the selector so istiod sees its
+  # own config; the test-app namespace is where mesh-hello sidecars are
+  # injected (deploy-mesh-hello.sh creates ${MESH_NAME}-testapp). Keeping
+  # the sets disjoint eliminates the root-cert ConfigMap race.
+  local secure_discovery unsecure_discovery
+  secure_discovery=$(cat <<EOF
+      discoverySelectors:
+      - matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+          - ${secure_cp_ns}
+          - secure-mcm-testapp
+EOF
+)
+  unsecure_discovery=$(cat <<EOF
+      discoverySelectors:
+      - matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+          - ${unsecure_cp_ns}
+          - unsecure-mcm-testapp
+EOF
+)
+
   oc apply -f - <<EOF || die "Failed to create secure-cp Istio CR"
 apiVersion: sailoperator.io/v1
 kind: Istio
@@ -489,6 +535,7 @@ spec:
   values:
     meshConfig:
       trustDomain: secure-mcm
+${secure_discovery}
     global:
       meshID: secure-mcm
       multiCluster:
@@ -507,6 +554,7 @@ spec:
   values:
     meshConfig:
       trustDomain: unsecure-mcm
+${unsecure_discovery}
     global:
       meshID: unsecure-mcm
       multiCluster:
