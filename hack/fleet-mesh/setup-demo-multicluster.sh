@@ -9,7 +9,6 @@
 #   --context-hub <ctx>           Hub kubeconfig context (default: my-hub)
 #   --context-spoke <ctx>         Spoke kubeconfig context (default: my-spoke)
 #   --spoke-name <name>           ACM ManagedCluster name (default: my-spoke)
-#   --install-kiali <targets>     hub, spoke, both, or none (default: spoke; install only)
 #   --install-ossmc <targets>     hub, spoke, both, or none (default: both; install only)
 #   --install-mesh-hello <bool>   Deploy mesh-hello on hub/spoke (default: true; install only)
 #   --enable-observability <bool> Enable secure-mcm metrics when mesh-hello is installed (default: false; install only)
@@ -17,7 +16,7 @@
 #                                 for resource-limited clusters (-rr <bool>; default: false; install only)
 #   --manage-acm-install <bool>   true: install/remove ACM on hub; false: assume ACM exists (default: true)
 #   --acm-channel <channel>       ACM operator channel (default: latest packagemanifest)
-#   --kiali-repo <path>           Path to kiali server repo
+#   --kiali-repo <path>           Path to kiali repo (the OSSMConsole CR dev flow runs from its Makefile)
 #   --mesh-addon-repo <path>      Path to multicluster-mesh-addon repo
 #   --plugin-repo <path>          Path to openshift-servicemesh-plugin repo
 #
@@ -26,8 +25,7 @@
 #     policies on the hub (IstioCNI once per cluster; per-mesh Istio CR + east-west
 #     gateway with hub templates resolving the control plane namespace, cluster name,
 #     and network). No direct spoke access is needed for the Istio installation.
-#   - operator-create (kiali Makefile) runs operator-delete first on each target cluster.
-#   - --install-kiali / --install-ossmc / --install-mesh-hello / --enable-observability only affect install; uninstall always removes Kiali, OSSMC, mesh-hello, and mesh observability.
+#   - --install-ossmc / --install-mesh-hello / --enable-observability only affect install; uninstall always removes OSSMC, mesh-hello, and mesh observability.
 #   - Pass the same --manage-acm-install value on install and uninstall for a full round-trip.
 #   - Spoke import/deregistration is always managed; only hub ACM install/removal is gated.
 
@@ -38,7 +36,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HUB_CTX="${HUB_CTX:-my-hub}"
 SPOKE_CTX="${SPOKE_CTX:-my-spoke}"
 SPOKE_NAME="${SPOKE_NAME:-my-spoke}"
-INSTALL_KIALI="${INSTALL_KIALI:-spoke}"
 INSTALL_OSSMC="${INSTALL_OSSMC:-both}"
 INSTALL_MESH_HELLO=true
 ENABLE_OBSERVABILITY=false
@@ -59,10 +56,10 @@ CERT_MANAGER_URL="https://github.com/cert-manager/cert-manager/releases/download
 BACKEND_NAMESPACE="${BACKEND_NAMESPACE:-multicluster-mesh-system}"
 BACKEND_IMAGE_NAME="${BACKEND_IMAGE_NAME:-multicluster-mesh-addon}"
 BACKEND_IMAGE_TAG="${BACKEND_IMAGE_TAG:-dev}"
-# Namespace for the Kiali server deployed alongside the secure mesh. Empty means
-# "use the secure-mcm control plane namespace", which the controller derives and
-# reports in status.controlPlaneNamespace.
-KIALI_NAMESPACE="${KIALI_NAMESPACE:-}"
+# The secure-mcm control plane namespace, which the controller derives and
+# reports in status.controlPlaneNamespace. Empty means "resolve it from the
+# mesh after reconciliation"; the observability phase needs it.
+SECURE_CP_NAMESPACE="${SECURE_CP_NAMESPACE:-}"
 
 COMMAND=""
 
@@ -277,10 +274,9 @@ cluster_selected() {
   esac
 }
 
-needs_kiali_or_ossmc_on() {
+needs_ossmc_on() {
   local cluster=$1
-  cluster_selected "${cluster}" "${INSTALL_KIALI}" || \
-    cluster_selected "${cluster}" "${INSTALL_OSSMC}"
+  cluster_selected "${cluster}" "${INSTALL_OSSMC}"
 }
 
 usage() {
@@ -293,7 +289,6 @@ Options:
   --context-hub <ctx>           Hub kubeconfig context (default: my-hub)
   --context-spoke <ctx>         Spoke kubeconfig context (default: my-spoke)
   --spoke-name <name>           ACM ManagedCluster name (default: my-spoke)
-  --install-kiali <targets>     hub, spoke, both, or none (default: spoke; install only)
   --install-ossmc <targets>     hub, spoke, both, or none (default: both; install only)
   --install-mesh-hello <bool>   Deploy mesh-hello on hub/spoke (default: true; install only)
   --enable-observability <bool> Enable secure-mcm metrics when mesh-hello is installed (default: false; install only)
@@ -302,7 +297,7 @@ Options:
                                 (default: false; install only)
   --manage-acm-install <bool>   true: install/remove ACM on hub; false: assume ACM exists (default: true)
   --acm-channel <channel>       ACM operator channel (default: latest)
-  --kiali-repo <path>           Path to kiali server repo
+  --kiali-repo <path>           Path to kiali repo (the OSSMConsole CR dev flow runs from its Makefile)
   --mesh-addon-repo <path>      Path to multicluster-mesh-addon repo
   --plugin-repo <path>          Path to openshift-servicemesh-plugin repo
   -h, --help                    Show this help
@@ -320,7 +315,6 @@ parse_args() {
       --context-hub) HUB_CTX="${2:?'--context-hub requires a value'}"; shift 2 ;;
       --context-spoke) SPOKE_CTX="${2:?'--context-spoke requires a value'}"; shift 2 ;;
       --spoke-name) SPOKE_NAME="${2:?'--spoke-name requires a value'}"; shift 2 ;;
-      --install-kiali) INSTALL_KIALI="${2:?'--install-kiali requires a value'}"; shift 2 ;;
       --install-ossmc) INSTALL_OSSMC="${2:?'--install-ossmc requires a value'}"; shift 2 ;;
       --install-mesh-hello)
         case "${2,,}" in
@@ -359,7 +353,6 @@ parse_args() {
 
   [ -n "${COMMAND}" ] || error "No command specified. Use 'install' or 'uninstall'."
 
-  validate_install_targets "${INSTALL_KIALI}"
   validate_install_targets "${INSTALL_OSSMC}"
 }
 
@@ -690,9 +683,9 @@ install_backend_controller() {
   local pull_secret_file="${TMP_DIR}/${pull_secret}.json"
   mkdir -p "${TMP_DIR}"
 
-  # Use an explicit registry credential, as Kiali's cluster install does.
-  # The addon chart does not expose imagePullSecrets, so the Deployment must
-  # be patched after Helm creates it.
+  # Use an explicit registry credential because the addon chart does not
+  # expose imagePullSecrets; the Deployment must be patched after Helm
+  # creates it.
   oc_hub registry login --registry="${internal_registry}" \
     --namespace="${BACKEND_NAMESPACE}" --to="${pull_secret_file}"
   oc_hub create secret generic "${pull_secret}" -n "${BACKEND_NAMESPACE}" \
@@ -718,69 +711,48 @@ install_backend_controller() {
   info "[ok] Backend controller deployed"
 }
 
-install_kiali_ossmc_on_cluster() {
+install_ossmc_on_cluster() {
   local ctx=$1
   local cluster=$2
 
-  if ! needs_kiali_or_ossmc_on "${cluster}"; then
+  if ! needs_ossmc_on "${cluster}"; then
     return 0
   fi
 
   [ -n "${KIALI_REPO}" ] && [ -f "${KIALI_REPO}/Makefile" ] || \
-    error "kiali server repo not found. Pass --kiali-repo."
+    error "kiali repo not found (the OSSMConsole CR dev flow runs from it). Pass --kiali-repo."
 
-  info "=== Installing Kiali/OSSMC stack on ${cluster} (context: ${ctx}) ==="
+  info "=== Installing OSSMC plugin on ${cluster} (context: ${ctx}) ==="
   oc config use-context "${ctx}"
   podman_login_cluster "${ctx}" "${cluster}"
 
-  if cluster_selected "${cluster}" "${INSTALL_OSSMC}"; then
-    [ -d "${PLUGIN_REPO}" ] || error "plugin repo not found: ${PLUGIN_REPO}"
-    (
-      cd "${PLUGIN_REPO}"
-      make cluster-push
-    )
-  fi
+  [ -d "${PLUGIN_REPO}" ] || error "plugin repo not found: ${PLUGIN_REPO}"
+  (
+    cd "${PLUGIN_REPO}"
+    make cluster-push
+  )
 
-  if cluster_selected "${cluster}" "${INSTALL_KIALI}" || \
-     cluster_selected "${cluster}" "${INSTALL_OSSMC}"; then
-    (
-      cd "${KIALI_REPO}"
-      make HELM_CHARTS_REPO_PULL=false build-ui build cluster-push operator-create
-    )
-  fi
+  (
+    cd "${KIALI_REPO}"
+    make ossmconsole-create
+  )
+  wait_for "OSSMConsole deployment on ${cluster}" 600 \
+    "oc_for_ctx \"${ctx}\" rollout status deployment/ossmconsole -n ossmconsole --timeout=10s"
 
-  if cluster_selected "${cluster}" "${INSTALL_KIALI}"; then
-    (
-      cd "${KIALI_REPO}"
-      make "NAMESPACE=${KIALI_NAMESPACE}" kiali-create
-    )
-    wait_for "Kiali deployment on ${cluster}" 600 \
-      "oc_for_ctx \"${ctx}\" rollout status deployment/kiali -n ${KIALI_NAMESPACE} --timeout=10s"
-  fi
-
-  if cluster_selected "${cluster}" "${INSTALL_OSSMC}"; then
-    (
-      cd "${KIALI_REPO}"
-      make ossmconsole-create
-    )
-    wait_for "OSSMConsole deployment on ${cluster}" 600 \
-      "oc_for_ctx \"${ctx}\" rollout status deployment/ossmconsole -n ossmconsole --timeout=10s"
-  fi
-
-  info "[ok] Kiali/OSSMC stack installed on ${cluster}"
+  info "[ok] OSSMC installed on ${cluster}"
 }
 
-install_kiali_ossmc() {
-  if [ "${INSTALL_KIALI}" = "none" ] && [ "${INSTALL_OSSMC}" = "none" ]; then
+install_ossmc() {
+  if [ "${INSTALL_OSSMC}" = "none" ]; then
     return 0
   fi
 
   resolve_repos
-  if needs_kiali_or_ossmc_on hub; then
-    install_kiali_ossmc_on_cluster "${HUB_CTX}" hub
+  if needs_ossmc_on hub; then
+    install_ossmc_on_cluster "${HUB_CTX}" hub
   fi
-  if needs_kiali_or_ossmc_on spoke; then
-    install_kiali_ossmc_on_cluster "${SPOKE_CTX}" spoke
+  if needs_ossmc_on spoke; then
+    install_ossmc_on_cluster "${SPOKE_CTX}" spoke
   fi
 }
 
@@ -1439,22 +1411,16 @@ install_mesh_observability() {
   "${obs_script}" install \
     --hub-context "${HUB_CTX}" \
     --cluster-context "${HUB_CTX}" \
-    --istio-namespace "${KIALI_NAMESPACE}" \
+    --istio-namespace "${SECURE_CP_NAMESPACE}" \
     --metrics-backend hub \
     --app-namespaces secure-mcm-testapp \
     --managed-cluster-name local-cluster
-
-  local kiali_cr_args=()
-  if cluster_selected spoke "${INSTALL_KIALI}"; then
-    kiali_cr_args=(--kiali-cr-namespace kiali-operator)
-  fi
 
   info "=== Enabling secure-mcm metrics on spoke (${SPOKE_CTX}) ==="
   "${obs_script}" install \
     --hub-context "${HUB_CTX}" \
     --cluster-context "${SPOKE_CTX}" \
-    --istio-namespace "${KIALI_NAMESPACE}" \
-    "${kiali_cr_args[@]}" \
+    --istio-namespace "${SECURE_CP_NAMESPACE}" \
     --metrics-backend hub \
     --app-namespaces secure-mcm-testapp \
     --managed-cluster-name "${SPOKE_NAME}"
@@ -1468,8 +1434,7 @@ uninstall_mesh_observability() {
   "${obs_script}" uninstall \
     --hub-context "${HUB_CTX}" \
     --cluster-context "${SPOKE_CTX}" \
-    --istio-namespace "${KIALI_NAMESPACE}" \
-    --kiali-cr-namespace kiali-operator \
+    --istio-namespace "${SECURE_CP_NAMESPACE}" \
     --metrics-backend hub \
     --app-namespaces secure-mcm-testapp \
     --managed-cluster-name "${SPOKE_NAME}" 2>/dev/null || true
@@ -1478,7 +1443,7 @@ uninstall_mesh_observability() {
   "${obs_script}" uninstall \
     --hub-context "${HUB_CTX}" \
     --cluster-context "${HUB_CTX}" \
-    --istio-namespace "${KIALI_NAMESPACE}" \
+    --istio-namespace "${SECURE_CP_NAMESPACE}" \
     --metrics-backend hub \
     --app-namespaces secure-mcm-testapp \
     --managed-cluster-name local-cluster 2>/dev/null || true
@@ -1527,8 +1492,7 @@ verify_install() {
 }
 
 # Prints the URLs a user needs after a run: the OpenShift consoles, and on
-# install also the Kiali UI (on the clusters it was installed on) and the
-# mesh-hello demo app (when deployed).
+# install also the mesh-hello demo app (when deployed).
 print_demo_urls() {
   local hub_console spoke_console
   hub_console=$(oc_hub whoami --show-console 2>/dev/null || true)
@@ -1542,19 +1506,7 @@ print_demo_urls() {
   # Everything below is deleted by uninstall, so it is only printed on install.
   [ "${COMMAND}" = install ] || return 0
 
-  local cluster ctx kiali_url hello_url
-  if cluster_selected hub "${INSTALL_KIALI}" || cluster_selected spoke "${INSTALL_KIALI}"; then
-    echo ""
-    info "Kiali URLs:"
-    for cluster in hub spoke; do
-      cluster_selected "${cluster}" "${INSTALL_KIALI}" || continue
-      ctx="${HUB_CTX}"; [ "${cluster}" = spoke ] && ctx="${SPOKE_CTX}"
-      kiali_url=$(oc_for_ctx "${ctx}" get route kiali -n "${KIALI_NAMESPACE}" \
-        -o jsonpath='https://{.spec.host}' 2>/dev/null || true)
-      info "  ${cluster} (${ctx}): ${kiali_url:-unavailable}"
-    done
-  fi
-
+  local cluster ctx hello_url
   if [ "${INSTALL_MESH_HELLO}" = true ]; then
     echo ""
     info "mesh-hello demo URLs (auto-refreshing test app):"
@@ -1602,8 +1554,8 @@ do_install() {
   install_mesh_operator
   install_mcm_crs
   wait_for_reconciliation
-  resolve_kiali_namespace
-  install_kiali_ossmc
+  resolve_secure_cp_namespace
+  install_ossmc
   install_istio_resources
   verify_install
   install_mesh_hello
@@ -1611,21 +1563,21 @@ do_install() {
   print_demo_urls
 }
 
-# Defaults KIALI_NAMESPACE to the secure-mcm control plane namespace when the
-# user did not set it. Called after the meshes are ready (status populated) and
-# before anything that deploys or tears down Kiali/observability.
-resolve_kiali_namespace() {
-  if [ -n "${KIALI_NAMESPACE}" ]; then
+# Defaults SECURE_CP_NAMESPACE to the secure-mcm control plane namespace when
+# the user did not set it. Called after the meshes are ready (status populated)
+# and before anything that uses the control plane namespace (observability).
+resolve_secure_cp_namespace() {
+  if [ -n "${SECURE_CP_NAMESPACE}" ]; then
     return 0
   fi
 
-  KIALI_NAMESPACE=$(read_control_plane_namespace secure-mcm secure-mcm-ns)
-  if [ -z "${KIALI_NAMESPACE}" ]; then
+  SECURE_CP_NAMESPACE=$(read_control_plane_namespace secure-mcm secure-mcm-ns)
+  if [ -z "${SECURE_CP_NAMESPACE}" ]; then
     # Uninstall path: the mesh CR may already be gone, so fall back to the
     # derivation the controller uses.
-    KIALI_NAMESPACE=$(derive_control_plane_namespace secure-mcm-ns secure-mcm)
+    SECURE_CP_NAMESPACE=$(derive_control_plane_namespace secure-mcm-ns secure-mcm)
   fi
-  info "Kiali namespace resolved to: ${KIALI_NAMESPACE}"
+  info "Secure-mcm control plane namespace resolved to: ${SECURE_CP_NAMESPACE}"
 }
 
 uninstall_mesh_hello() {
@@ -1752,32 +1704,35 @@ uninstall_sail_crds() {
   delete_crds_matching oc_spoke spoke 'sailoperator\.io|\.istio\.io' 300
 }
 
-uninstall_kiali_ossmc_on_cluster() {
+uninstall_ossmc_on_cluster() {
   local ctx=$1
   local cluster=$2
 
   resolve_repos
   [ -n "${KIALI_REPO}" ] && [ -f "${KIALI_REPO}/Makefile" ] || {
-    warn "kiali repo not found; skipping operator removal on ${cluster}"
+    warn "kiali repo not found; skipping OSSMC removal on ${cluster}"
     return 0
   }
 
-  info "=== Removing Kiali operator stack on ${cluster} ==="
+  info "=== Removing OSSMC plugin on ${cluster} ==="
   oc config use-context "${ctx}"
   (
     cd "${KIALI_REPO}"
-    make operator-delete
+    make ossmconsole-purge
   ) 2>/dev/null || true
 
-  # The kiali Makefile's cluster-push created the "kiali" namespace on this
-  # cluster to hold the pushed dev imagestreams (kiali, kiali-operator,
-  # ossmconsole); operator-delete does not remove it.
-  oc --context "${ctx}" delete namespace kiali --ignore-not-found --timeout=120s 2>/dev/null || true
+  # Purge removes the OSSMConsole CR, plugin deployment, and console
+  # registration but leaves the namespace holding the pushed plugin
+  # imagestreams.
+  oc --context "${ctx}" delete namespace ossmconsole --ignore-not-found --timeout=120s 2>/dev/null || true
+
+  # The "kiali" namespace (dev imagestreams from a separate Kiali dev install,
+  # if you did one) is intentionally left in place.
 }
 
-uninstall_kiali_ossmc() {
-  uninstall_kiali_ossmc_on_cluster "${HUB_CTX}" hub
-  uninstall_kiali_ossmc_on_cluster "${SPOKE_CTX}" spoke
+uninstall_ossmc() {
+  uninstall_ossmc_on_cluster "${HUB_CTX}" hub
+  uninstall_ossmc_on_cluster "${SPOKE_CTX}" spoke
 }
 
 uninstall_backend() {
@@ -1842,7 +1797,7 @@ do_uninstall() {
   info "Spoke context: ${SPOKE_CTX}"
   info "manage-acm-install: ${MANAGE_ACM_INSTALL}"
 
-  resolve_kiali_namespace
+  resolve_secure_cp_namespace
   uninstall_mesh_observability
   uninstall_mesh_hello
 
@@ -1851,7 +1806,7 @@ do_uninstall() {
   uninstall_cert_manager_stack
   uninstall_infrastructure
   uninstall_sail_crds
-  uninstall_kiali_ossmc
+  uninstall_ossmc
   uninstall_backend
   deregister_spoke
   uninstall_acm_spoke
@@ -1883,7 +1838,6 @@ parse_args "$@"
 info "Hub context:        ${HUB_CTX}"
 info "Spoke context:      ${SPOKE_CTX}"
 info "Spoke name:         ${SPOKE_NAME}"
-info "install-kiali:      ${INSTALL_KIALI}"
 info "install-ossmc:      ${INSTALL_OSSMC}"
 info "manage-acm-install: ${MANAGE_ACM_INSTALL}"
 info "install-mesh-hello: ${INSTALL_MESH_HELLO}"

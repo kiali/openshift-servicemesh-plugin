@@ -1,6 +1,6 @@
 # Multi-Cluster Demo Environment Setup
 
-> **Quick start:** Log in to hub and spoke OpenShift clusters (`oc login` on both; rename contexts to `my-hub` / `my-spoke` if needed). With repos cloned, run [`hack/fleet-mesh/setup-demo-multicluster.sh install`](setup-demo-multicluster.sh) to automate this guide. By default (`--manage-acm-install true`) the script installs ACM on the hub if not already present; pass `--manage-acm-install false` if ACM is already running. Use `--install-kiali`, `--install-ossmc`, `--install-mesh-hello true`, and `--enable-observability true` for optional install-time components (uninstall always removes Kiali, OSSMC, and mesh-hello).
+> **Quick start:** Log in to hub and spoke OpenShift clusters (`oc login` on both; rename contexts to `my-hub` / `my-spoke` if needed). With repos cloned, run [`hack/fleet-mesh/setup-demo-multicluster.sh install`](setup-demo-multicluster.sh) to automate this guide. By default (`--manage-acm-install true`) the script installs ACM on the hub if not already present; pass `--manage-acm-install false` if ACM is already running. Use `--install-ossmc`, `--install-mesh-hello true`, and `--enable-observability true` for optional install-time components (uninstall always removes OSSMC, mesh-hello, and mesh observability).
 >
 > ```bash
 > # Greenfield hub (script installs ACM if needed)
@@ -13,12 +13,11 @@
 > # Existing ACM hub — do not install or remove ACM
 > ./hack/fleet-mesh/setup-demo-multicluster.sh --manage-acm-install false install
 >
-> # Hub Fleet UI with Kiali + OSSMC
-> ./hack/fleet-mesh/setup-demo-multicluster.sh \
->   --install-kiali hub --install-ossmc hub install
+> # Hub Fleet UI (OSSMC ConsolePlugin)
+> ./hack/fleet-mesh/setup-demo-multicluster.sh --install-ossmc hub install
 >
 > # Resource-limited clusters — trim MCM istiod requests (512Mi, 1 replica, no HPA)
-> ./hack/fleet-mesh/setup-demo-multicluster.sh -rr install
+> ./hack/fleet-mesh/setup-demo-multicluster.sh -rr true install
 >
 > # Full teardown (removes ACM when --manage-acm-install true, the default)
 > ./hack/fleet-mesh/setup-demo-multicluster.sh uninstall
@@ -38,9 +37,7 @@ Istio CRs are split across clusters to show the cross-cluster discovery story.
 
 > **Note:** This guide covers the multicluster mesh demo — backend controller, mesh
 > resources, and (in Prerequisites) the OSSMC ConsolePlugin for the Fleet Service Mesh
-> UI. It does **not** install the Kiali server or Kiali operator. For optional Kiali
-> server installation and other dev-environment setup details, see
-> [DEV-INSTALL.md](DEV-INSTALL.md).
+> UI. For other dev-environment setup details, see [DEV-INSTALL.md](DEV-INSTALL.md).
 
 When MCM CRs are created, the controller automatically does the following on each
 managed cluster:
@@ -1014,7 +1011,7 @@ The setup script deploys mesh-hello automatically when `--install-mesh-hello tru
 invocation passes `--mcm-context my-hub`. Observability is separate and disabled by
 default; pass `--enable-observability true` (with mesh-hello enabled) to also run
 [`enable-mesh-observability.sh`](enable-mesh-observability.sh) on both clusters with
-`--app-namespaces secure-mcm-testapp` so Kiali can graph mesh-hello traffic. If the
+`--app-namespaces secure-mcm-testapp` to collect mesh-hello metrics. If the
 demo was installed without observability, rerun the setup command with
 `--enable-observability true install` to enable it later. Both operations are
 idempotent. See [ENABLE-MESH-OBSERVABILITY.md](ENABLE-MESH-OBSERVABILITY.md) for details.
@@ -1069,19 +1066,6 @@ Re-create by triggering a reconcile (e.g. annotate an MCM):
 ```bash
 oc --context=my-hub annotate multiclustermesh unsecure-mcm -n unsecure-mcm-ns \
   reconcile-trigger="$(date +%s)" --overwrite
-```
-
-### Add a second Kiali server on the spoke
-
-To see Istios and Kialis list pages be able to disconnect a Kiali server and connect a different Kiali server,
-install a second Kiali CR on the spoke:
-
-```bash
-cd <kiali-server-repo>
-oc config use-context my-spoke
-make OPERATOR_INSTALL_KIALI_CR_NAMESPACE=discovered-spoke-ns \
-     NAMESPACE=discovered-spoke-ns CLUSTER_WIDE_ACCESS=false \
-     kiali-create
 ```
 
 ### Disable tech preview
@@ -1227,11 +1211,6 @@ oc --context=my-spoke get crd -o name \
 # 12. Remove the frontend ConsolePlugin
 cd <openshift-servicemesh-plugin-repo>
 make undeploy-plugin
-
-# 12a. Remove the "kiali" namespace the kiali Makefile's cluster-push created on
-#      each cluster to hold the pushed dev imagestreams
-oc --context=my-hub delete namespace kiali --ignore-not-found
-oc --context=my-spoke delete namespace kiali --ignore-not-found
 
 # 13. Remove the backend controller
 helm uninstall multicluster-mesh-addon -n multicluster-mesh-system --kube-context=my-hub 2>/dev/null || true
