@@ -34,26 +34,6 @@ Plugin code lives in `plugin/src/fleet-mesh/` within the OpenShift Service Mesh 
 
 ## Blocked on addon controller
 
-- **Trust establishment status** —
-  [stolostron/multicluster-mesh-addon#118](https://github.com/stolostron/multicluster-mesh-addon/issues/118)
-  may add a `TrustEstablished` condition in `status.clusterStatus[].conditions[]`.
-  Per-cluster trust *distribution* is no longer blocked: `TrustStatusCard` consumes the
-  `TrustDistributed` condition as its primary status source
-  ([#882](https://github.com/kiali/openshift-servicemesh-plugin/issues/882), PR #883),
-  keeping the Certificate watch only for expiry/renewal timestamps. What remains
-  blocked is establishment semantics — distinguishing "distributed" from "verified
-  working on the spoke" — tracked in
-  [#828](https://github.com/kiali/openshift-servicemesh-plugin/issues/828).
-- **Endpoint discovery status UI** — The addon creates `ManagedServiceAccount`
-  resources and `spec.security.discovery` exists on the CRD, but per-cluster discovery
-  status is not yet surfaced on the CR (token issuance, expiry, remote secret
-  distribution). Related backend work:
-  [stolostron/multicluster-mesh-addon#214](https://github.com/stolostron/multicluster-mesh-addon/issues/214)
-  (closed — remote access secret construction) and
-  [stolostron/multicluster-mesh-addon#273](https://github.com/stolostron/multicluster-mesh-addon/issues/273)
-  (per-cluster `DiscoveryConfigured` condition). Tracked in
-  [#830](https://github.com/kiali/openshift-servicemesh-plugin/issues/830); when status
-  fields are available, add a discovery card similar to the Trust Status card.
 - **BYO CA / trust model changes** —
   [stolostron/multicluster-mesh-addon#112](https://github.com/stolostron/multicluster-mesh-addon/issues/112)
   discusses cert-manager requirements and bring-your-own CA support. If trust moves
