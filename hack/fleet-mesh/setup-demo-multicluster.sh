@@ -1209,6 +1209,23 @@ spec:
                   values:
                     meshConfig:
                       trustDomain: '${mesh}'
+                      # Scope this istiod to its own namespaces. The demo runs
+                      # several independent meshes (distinct CAs) per cluster,
+                      # and unscoped istiods fight over every namespace's
+                      # istio-ca-root-cert ConfigMap — a pod whose sidecar
+                      # mounts a foreign root stays stuck in Init with
+                      # "x509: certificate signed by unknown authority".
+                      # The CP namespace and test-app namespace have the same
+                      # names on every selected cluster, so one list serves
+                      # them all. Remote-cluster discovery through the
+                      # istio-remote-secret reads these same namespaces.
+                      discoverySelectors:
+                      - matchExpressions:
+                        - key: kubernetes.io/metadata.name
+                          operator: In
+                          values:
+                          - '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "${mesh}").status.controlPlaneNamespace hub}}'
+                          - ${mesh}-testapp
                     global:
                       meshID: '${mesh}'
                       multiCluster:
@@ -1292,6 +1309,16 @@ metadata:
 spec:
   namespace: discovered-hub-ns
   values:
+    meshConfig:
+      # Keep this istiod out of the other meshes' namespaces: unscoped istiods
+      # fight over every namespace's istio-ca-root-cert ConfigMap (see the
+      # discoverySelectors note in install_mesh_istio_policy).
+      discoverySelectors:
+      - matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+          - discovered-hub-ns
     # The discovered demo control planes carry no workloads; a modest request
     # (instead of the Sail default 2Gi) lets the third istiod schedule on hubs
     # already running ACM observability plus two mesh control planes.
@@ -1323,6 +1350,16 @@ metadata:
 spec:
   namespace: discovered-spoke-ns
   values:
+    meshConfig:
+      # Keep this istiod out of the other meshes' namespaces: unscoped istiods
+      # fight over every namespace's istio-ca-root-cert ConfigMap (see the
+      # discoverySelectors note in install_mesh_istio_policy).
+      discoverySelectors:
+      - matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+          - discovered-spoke-ns
     pilot:
       # One replica is enough for a demo control plane, and the hub is already
       # running ACM observability plus two mesh control planes. The operator

@@ -614,7 +614,7 @@ values at propagation time, so no direct spoke access is needed, and clusters th
 the Placement later get Istio automatically. This is also exactly what
 `setup-demo-multicluster.sh` does.
 
-Two contracts to get right:
+Three contracts to get right:
 
 - **The mesh name is both the `meshID` and the CA trust domain.** The addon derives the
   trust domain from the `MultiClusterMesh` name (`GetTrustDomain()`), so the Istio CR must
@@ -623,6 +623,17 @@ Two contracts to get right:
 - **Each cluster gets an east-west gateway** (Gateway API, in the control plane
   namespace, labeled with the cluster's network). The mesh is multi-network — hub and
   spoke are separate networks — so cross-cluster traffic flows through these gateways.
+- **Scope each istiod with `values.meshConfig.discoverySelectors`.** The demo runs
+  several independent meshes (with different CAs) on every cluster, and each istiod
+  otherwise writes its root certificate into the `istio-ca-root-cert` ConfigMap of
+  *every* namespace — the istiods then endlessly overwrite each other, and a pod whose
+  sidecar mounts the ConfigMap while a foreign root is in it stays stuck in `Init` with
+  `x509: certificate signed by unknown authority` errors. Give each mesh a disjoint set:
+  its control plane namespace plus every namespace its workloads run in (e.g.
+  `secure-mcm-testapp`). The control plane namespace and test-app namespaces have the
+  same names on every selected cluster, so one selector list in the policy serves them
+  all, and remote-cluster discovery reads those same namespaces. `setup-demo-multicluster.sh`
+  sets these automatically; add them by hand if you create the Istio CRs yourself.
 
 ### IstioCNI (once per cluster, required on OpenShift before any Istio CR can become Ready)
 
@@ -743,6 +754,13 @@ spec:
                   values:
                     meshConfig:
                       trustDomain: 'secure-mcm'
+                      discoverySelectors:
+                      - matchExpressions:
+                        - key: kubernetes.io/metadata.name
+                          operator: In
+                          values:
+                          - '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "secure-mcm").status.controlPlaneNamespace hub}}'
+                          - secure-mcm-testapp
                     global:
                       meshID: 'secure-mcm'
                       multiCluster:
@@ -860,6 +878,15 @@ metadata:
 spec:
   namespace: discovered-hub-ns
   values:
+    meshConfig:
+      # Keep this istiod out of the other meshes' namespaces — see the third
+      # contract in section 6.
+      discoverySelectors:
+      - matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+          - discovered-hub-ns
     # The discovered control planes carry no workloads; one modest replica
     # (instead of the Sail defaults) lets the third istiod schedule on hubs
     # already running ACM observability plus two mesh control planes.
@@ -894,6 +921,15 @@ metadata:
 spec:
   namespace: discovered-spoke-ns
   values:
+    meshConfig:
+      # Keep this istiod out of the other meshes' namespaces — see the third
+      # contract in section 6.
+      discoverySelectors:
+      - matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+          - discovered-spoke-ns
     pilot:
       replicaCount: 1
       autoscaleEnabled: false
