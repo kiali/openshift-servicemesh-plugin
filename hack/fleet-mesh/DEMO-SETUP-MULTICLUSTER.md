@@ -1,6 +1,6 @@
 # Multi-Cluster Demo Environment Setup
 
-> **Quick start:** Log in to hub and spoke OpenShift clusters (`oc login` on both; rename contexts to `my-hub` / `my-spoke` if needed). With repos cloned, run [`hack/fleet-mesh/setup-demo-multicluster.sh install`](setup-demo-multicluster.sh) to automate this guide. By default (`--manage-acm-install true`) the script installs ACM on the hub if not already present; pass `--manage-acm-install false` if ACM is already running. Use `--install-kiali`, `--install-ossmc`, `--install-mesh-hello true`, and `--enable-observability true` for optional install-time components (uninstall always removes Kiali, OSSMC, and mesh-hello).
+> **Quick start:** Log in to hub and spoke OpenShift clusters (`oc login` on both; rename contexts to `my-hub` / `my-spoke` if needed). With repos cloned, run [`hack/fleet-mesh/setup-demo-multicluster.sh install`](setup-demo-multicluster.sh) to automate this guide. By default (`--manage-acm-install true`) the script installs ACM on the hub if not already present; pass `--manage-acm-install false` if ACM is already running. The default install also deploys the secure-mesh Kiali and the OSSMC ConsolePlugin (see [section 6a](#6a-kiali-for-the-secure-mesh-spoke-home--hub-remote-acm-distributed)); pass `--install-kiali false` or `--install-ossmc none` to skip them. Use `--install-mesh-hello true` and `--enable-observability true` for the other optional install-time components (uninstall always removes Kiali, OSSMC, mesh-hello, and mesh observability).
 >
 > ```bash
 > # Greenfield hub (script installs ACM if needed)
@@ -13,12 +13,11 @@
 > # Existing ACM hub — do not install or remove ACM
 > ./hack/fleet-mesh/setup-demo-multicluster.sh --manage-acm-install false install
 >
-> # Hub Fleet UI with Kiali + OSSMC
-> ./hack/fleet-mesh/setup-demo-multicluster.sh \
->   --install-kiali hub --install-ossmc hub install
+> # Hub Fleet UI (OSSMC ConsolePlugin)
+> ./hack/fleet-mesh/setup-demo-multicluster.sh --install-ossmc hub install
 >
 > # Resource-limited clusters — trim MCM istiod requests (512Mi, 1 replica, no HPA)
-> ./hack/fleet-mesh/setup-demo-multicluster.sh -rr install
+> ./hack/fleet-mesh/setup-demo-multicluster.sh -rr true install
 >
 > # Full teardown (removes ACM when --manage-acm-install true, the default)
 > ./hack/fleet-mesh/setup-demo-multicluster.sh uninstall
@@ -37,10 +36,9 @@ two managed clusters in total. All MCM meshes span both clusters; standalone "di
 Istio CRs are split across clusters to show the cross-cluster discovery story.
 
 > **Note:** This guide covers the multicluster mesh demo — backend controller, mesh
-> resources, and (in Prerequisites) the OSSMC ConsolePlugin for the Fleet Service Mesh
-> UI. It does **not** install the Kiali server or Kiali operator. For optional Kiali
-> server installation and other dev-environment setup details, see
-> [DEV-INSTALL.md](DEV-INSTALL.md).
+> resources, the secure-mesh Kiali (section 6a), and the OSSMC ConsolePlugin for the
+> Fleet Service Mesh UI. For a single-cluster dev install of Kiali (dev server/operator
+> images), see [DEV-INSTALL.md](DEV-INSTALL.md).
 
 When MCM CRs are created, the controller automatically does the following on each
 managed cluster:
@@ -283,7 +281,10 @@ oc --context=my-hub rollout status deployment/multicluster-mesh-controller \
 ### Frontend ConsolePlugin
 
 The Fleet Service Mesh perspective is part of the OSSMC ConsolePlugin
-(`ossmconsole`). Check if deployed:
+(`ossmconsole`). The setup script deploys it with `--install-ossmc` — `hub`
+or `both` are the supported targets (`spoke` alone is rejected: the hub
+console plugin is what provides the Fleet Service Mesh perspective, so OSSMC
+always includes the hub). Check if deployed:
 
 ```bash
 oc --context=my-hub get consoleplugin ossmconsole
@@ -307,6 +308,14 @@ oc config use-context my-hub
 make cluster-deploy
 ```
 
+Because the hub runs only the headless Kiali (section 6a), the hub console's
+OSSMC is Kiali-less: the Fleet Service Mesh perspective works there (it reads
+mesh data through the console's own Kubernetes watch and ACM's multi-cluster
+SDK, and its Observe links open the remote Kiali directly), but the
+mesh perspectives that need a local Kiali server are unavailable on the hub
+console. On the spoke console (with `--install-ossmc both`), OSSMC is fully
+functional against the spoke's Kiali server.
+
 > **Tip:** For iterative frontend development (live-reload with `make start`
 > and a local Console via `make start-console`), see the "Frontend development"
 > section in [DEV-INSTALL.md](DEV-INSTALL.md).
@@ -320,7 +329,7 @@ explanation of the `spec.internal.techPreview` field. For this demo:
 - `make cluster-deploy` above already embeds `internal.techPreview: true` in the manifest it
   applies, so the Fleet Service Mesh perspective works immediately on whichever cluster you run
   it against — no extra step needed.
-- `setup-demo-multicluster.sh --install-ossmc <hub|spoke|both>` uses `make ossmconsole-create`
+- `setup-demo-multicluster.sh --install-ossmc <hub|both>` uses `make ossmconsole-create`
   per selected cluster, which also already sets `techPreview: true` in its dev CR template — no
   extra step needed there either.
 - If OSSMC was installed some other way on a cluster (hand-applied CR, existing install you
@@ -857,6 +866,183 @@ docs for the full procedure and sample manifests. The values contract is the sam
 name, `multiCluster.clusterName` = the ManagedCluster name, `network` = the cluster's
 `topology.istio.io/network` label (defaults to the cluster name).
 
+## 6a. Kiali for the secure mesh (spoke home + hub remote, ACM-distributed)
+
+One production Kiali observes **`secure-mcm` only**, installed `--install-kiali true`
+(the default). It is distributed through ACM policies like everything else — the
+production `kiali-ossm` operator from OperatorHub, a full Kiali CR (the server) on the
+**spoke**, and a headless remote CR (`deployment.remote_cluster_resources_only: true`:
+service account + viewer RBAC + OAuthClient, no pod) on the **hub**. The server lives
+on the spoke because the hub already carries ACM, observability, and three istiods.
+
+```
+      ACM hub (mesh clusterName: local-cluster)             SPOKE (mesh clusterName: my-spoke)
+┌───────────────────────────────────────────────┐   ┌───────────────────────────────────────────┐
+│ kiali-ossm OLM operator ← policy-kiali-operator│   │ kiali-ossm OLM operator ← same policy    │
+│ headless CR kiali-secure-mesh ← policy-kiali-  │   │ full CR kiali-secure-mesh                │
+│  remote-hub                                   │   │  → Kiali server pod + route (secure CP ns)│
+│  ├─ kiali-secure-mesh-service-account         │   │ kiali-multi-cluster-secret               │
+│  │   + cluster-wide viewer RBAC (CWA)         │   │  ← policy-kiali-secret (key local-cluster)│
+│  └─ OAuthClient redirect → spoke route        │   │ prometheus → hub Observatorium (obs step) │
+│ kiali-hub-kubeconfig secret (script-minted    │   │ OSSMC dev plugin (untouched make flow)    │
+│  token; hub-only, feeds the lookup template)  │   │                                           │
+│ OSSMC dev plugin — Kiali-less on this console │   │                                           │
+└───────────────────────────────────────────────┘   └───────────────────────────────────────────┘
+  policy-kiali-operator   → secure-demo-placement (both clusters)
+  policy-kiali-secure-mesh → kiali-home-placement (spoke only)
+  policy-kiali-remote-hub  → kiali-remote-placement (hub only)
+  policy-kiali-secret      → kiali-home-placement (spoke only)
+```
+
+The Kiali dropdown shows **`my-spoke`** (home, from `kubernetes_config.cluster_name`)
+and **`local-cluster`** — the hub's *mesh* cluster name — not `my-hub`, because Kiali
+keys remote clusters by the identity Istio reports in the telemetry.
+
+### The four policies
+
+All four ConfigurationPolicies live in `secure-mcm-ns` with `pruneObjectBehavior:
+DeleteIfCreated`; the setup script applies Placements/Policies/PlacementBindings
+hub-side (like the Istio policies in section 6). `metadata.namespace` on each Kiali CR
+resolves through the same hub-template lookup the Istio CRs use:
+
+```yaml
+namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "secure-mcm").status.controlPlaneNamespace hub}}'
+```
+
+1. **`policy-kiali-operator`** (→ `secure-demo-placement`): the OLM Subscription
+   `kiali-ossm`, channel `stable`. The operator env vars ride in the Subscription's
+   `spec.config.env` — OLM re-applies them on every Deployment re-render, so they
+   survive CSV upgrades:
+
+   ```yaml
+   config:
+     env:
+     - name: ALLOW_AD_HOC_OSSMCONSOLE_IMAGE   # dev OSSMC plugin image
+       value: "true"
+     - name: ALLOW_AD_HOC_KIALI_IMAGE         # open for dev Kiali server images
+       value: "true"
+     - name: ALLOW_AD_HOC_KIALI_NAMESPACE     # open for Kiali CRs in any namespace
+       value: "true"
+     - name: KIALI_CR_ALLOWED_NAMESPACES      # Kiali/OSSMConsole CRs accepted anywhere
+       value: "**"
+   ```
+
+   The operator subscription is deployed whenever Kiali **or** OSSMC is requested —
+   the same operator reconciles the OSSMConsole CR. With `--install-kiali false
+   --install-ossmc hub|both` you still get the operator, just no Kiali CRs.
+
+2. **`policy-kiali-secure-mesh`** (→ `kiali-home-placement`): the spoke's full Kiali CR
+   `kiali-secure-mesh` in the secure control plane namespace. `deployment.instance_name`
+   is set explicitly so the service account, service, route, and OAuthClient all derive
+   from it. `cluster_wide_access: true` covers the remote view with cluster-wide viewer
+   RBAC (per-namespace remote RBAC from discovery selectors is a dev-operator-only
+   feature), while `deployment.discovery_selectors.default` scopes the UI to
+   `secure-mcm` — the same two namespaces (`<cp ns>`, `secure-mcm-testapp`) the istiod
+   is scoped to in section 6. `kubernetes_config.cluster_name: '{{hub
+   .ManagedClusterName hub}}'` equals the spoke's Istio `multiCluster.clusterName`.
+
+3. **`policy-kiali-remote-hub`** (→ `kiali-remote-placement`): the hub's headless CR.
+   With `remote_cluster_resources_only: true`, `openshift` auth, and impersonation
+   disabled, `auth.openshift.redirect_uris` is **required** — the operator creates the
+   hub OAuthClient that sends the login handshake back to the spoke Kiali at
+   `https://kiali-secure-mesh-<cp-ns>.<spoke-domain>/api/auth/callback/local-cluster`.
+   Hub templates cannot read a managed cluster's routes, so the script reads the spoke
+   route host directly and interpolates it (deterministic pre-computed host as the
+   fallback).
+
+4. **`policy-kiali-secret`** (→ `kiali-home-placement`): the spoke's
+   `kiali-multi-cluster-secret`, labeled `kiali.io/kiali-multi-cluster-secret: "true"`
+   (the label triggers the operator watch that rolls the Kiali pod when the secret
+   appears) with a single data key `local-cluster` holding the hub kubeconfig. The
+   data is filled by a hub template that `lookup`s a script-minted hub-side secret:
+
+   ```yaml
+   data:
+     local-cluster: '{{hub (lookup "v1" "Secret" .PolicyMetadata.namespace "kiali-hub-kubeconfig").data.kubeconfig hub}}'
+   ```
+
+   The source secret lives in `secure-mcm-ns` — the policy's own namespace —
+   because the protected hub restricts hub-template lookups to the policy's
+   namespace; the template resolves it through `.PolicyMetadata.namespace` for
+   the same reason.
+
+The only steps done directly by the script (a policy genuinely cannot do them):
+applying the Placements/Policies/PlacementBindings themselves, reading the spoke
+route host for the redirect URI, minting the hub service-account token
+(`oc create token kiali-secure-mesh-service-account -n <cp-ns> --duration=8760h`,
+re-minted on every install run), and packaging it into the hub-side
+`kiali-hub-kubeconfig` secret (in `secure-mcm-ns`). The kubeconfig's server URL and
+CA come from the hub login context; when that context carries no CA (for example
+an `oc login --insecure` kubeconfig), the script falls back to the hub's
+`kube-root-ca.crt` cluster root CA — without a CA the Kiali server cannot verify
+the hub API server and crash-loops. Since the secret policy re-renders its lookup
+on every evaluation, a re-minted token (or corrected CA) re-propagates without any
+manual rollout.
+
+**Install order matters** (the script handles it): operator first (both clusters wait
+for the CSV), spoke full CR → spoke route, then the hub headless CR (its OAuthClient
+needs the route host), then the token mint → hub secret → secret policy → Kiali pod
+rollout. A re-run is idempotent: identical `musthave` objects re-apply, the token is
+re-minted, and the secrets converge.
+
+### Verify
+
+```bash
+# All four policies Compliant
+oc --context=my-hub get policy -n secure-mcm-ns | grep kiali
+
+# Operator CSV on both clusters
+oc --context=my-hub  get csv -n openshift-operators | grep kiali
+oc --context=my-spoke get csv -n openshift-operators | grep kiali
+
+# Spoke: one production Kiali pod + route + the secret (key local-cluster)
+oc --context=my-spoke get kiali -A
+oc --context=my-spoke get route kiali-secure-mesh -n $SECURE_CP_NS -o jsonpath='{.spec.host}'
+oc --context=my-spoke get secret kiali-multi-cluster-secret -n $SECURE_CP_NS \
+  -o jsonpath='{.data}' | jq 'keys'
+
+# Hub: no Kiali pod/route, headless CR Successful, service account + OAuthClient
+oc --context=my-hub get kiali -A
+oc --context=my-hub get sa kiali-secure-mesh-service-account -n $SECURE_CP_NS
+oc --context=my-hub get oauthclient kiali-secure-mesh-$SECURE_CP_NS -o yaml | grep redirect
+```
+
+Then open the Kiali route URL (the script prints it at the end of the install): the
+dropdown lists `my-spoke` and `local-cluster`; log in to each with that cluster's
+credentials. Traffic from both clusters appears in the graph a few minutes after
+`--enable-observability true` has federated the metrics.
+
+### Troubleshooting
+
+- **Graph page shows "Metrics are disabled" / a "Connecting to Prometheus" banner** —
+  the Kiali server cannot verify the hub Observatorium's TLS. The CA bundle must
+  reach the pod as `/kiali-cabundle/additional-ca-bundle.pem`, and the Kiali
+  operator only projects ConfigMaps named `<instance_name>-cabundle` — so the
+  bundle ConfigMap is `kiali-secure-mesh-cabundle` (the observability script
+  derives the name from `--kiali-name`). The server loads CA bundles at startup,
+  so after the ConfigMap appears the Kiali pod restarts once more.
+- **Dropdown missing `local-cluster` / "remote cluster not reachable"** — check the
+  spoke secret's data key and label (`kiali.io/kiali-multi-cluster-secret: "true"`),
+  then restart the Kiali pod: the mounted secret only re-reads at pod start.
+- **Hub headless CR stuck with "redirect URIs ... not specified"** —
+  `policy-kiali-remote-hub` could not see the spoke route; check that the spoke Kiali
+  CR reached `Successful` and its route exists before the headless policy is applied
+  (the script enforces this order).
+- **Secret policy stuck with an agent error like "the apiVersion and kind are
+  required" or "the namespace argument is restricted to secure-mcm-ns"** — the hub
+  template in `policy-kiali-secret` failed to render. `lookup` needs a real
+  apiVersion (`"v1"` for core objects), and the protected hub only resolves lookups
+  in the policy's own namespace — which is why `kiali-hub-kubeconfig` lives in
+  `secure-mcm-ns` and can't move elsewhere. Read the rendered error with
+  `oc --context=my-spoke logs -n open-cluster-management-agent-addon
+  deployment/governance-policy-framework | grep "Failed to process"`.
+- **"ad-hoc image" or "namespace not allowed" abort from the operator** — the
+  Subscription's `spec.config.env` is the only way to lose those gates: someone
+  recreated the `kiali-ossm` Subscription without the `config` block.
+- **`KIALI_CR_ALLOWED_NAMESPACES` behavior varies by operator version** — older
+  operators ignore it, newer ones default to operator-namespace-only; `**` is correct
+  either way here.
+
 ## 7. Create standalone Istio CRs
 
 These "Bring Your Own" Istio CRs are independent control planes not associated with any MCM.
@@ -1014,7 +1200,10 @@ The setup script deploys mesh-hello automatically when `--install-mesh-hello tru
 invocation passes `--mcm-context my-hub`. Observability is separate and disabled by
 default; pass `--enable-observability true` (with mesh-hello enabled) to also run
 [`enable-mesh-observability.sh`](enable-mesh-observability.sh) on both clusters with
-`--app-namespaces secure-mcm-testapp` so Kiali can graph mesh-hello traffic. If the
+`--app-namespaces secure-mcm-testapp` to collect mesh-hello metrics. The spoke
+invocation additionally patches the secure-mesh Kiali CR (section 6a) with the
+Observatorium URL and TLS bundle so the Kiali graphs read the federated metrics.
+If the
 demo was installed without observability, rerun the setup command with
 `--enable-observability true install` to enable it later. Both operations are
 idempotent. See [ENABLE-MESH-OBSERVABILITY.md](ENABLE-MESH-OBSERVABILITY.md) for details.
@@ -1069,19 +1258,6 @@ Re-create by triggering a reconcile (e.g. annotate an MCM):
 ```bash
 oc --context=my-hub annotate multiclustermesh unsecure-mcm -n unsecure-mcm-ns \
   reconcile-trigger="$(date +%s)" --overwrite
-```
-
-### Add a second Kiali server on the spoke
-
-To see Istios and Kialis list pages be able to disconnect a Kiali server and connect a different Kiali server,
-install a second Kiali CR on the spoke:
-
-```bash
-cd <kiali-server-repo>
-oc config use-context my-spoke
-make OPERATOR_INSTALL_KIALI_CR_NAMESPACE=discovered-spoke-ns \
-     NAMESPACE=discovered-spoke-ns CLUSTER_WIDE_ACCESS=false \
-     kiali-create
 ```
 
 ### Disable tech preview
@@ -1228,10 +1404,37 @@ oc --context=my-spoke get crd -o name \
 cd <openshift-servicemesh-plugin-repo>
 make undeploy-plugin
 
-# 12a. Remove the "kiali" namespace the kiali Makefile's cluster-push created on
-#      each cluster to hold the pushed dev imagestreams
-oc --context=my-hub delete namespace kiali --ignore-not-found
-oc --context=my-spoke delete namespace kiali --ignore-not-found
+# 12a. Remove the secure-mesh Kiali (section 6a). The PlacementBindings and
+#      Policies go first — their pruneObjectBehavior strips what they created
+#      on the clusters — then the leftovers directly (prune is async). Read
+#      the control plane namespace before deleting the MCM CRs in step 13.
+SECURE_CP_NS=$(oc --context=my-hub get multiclustermesh secure-mcm -n secure-mcm-ns \
+  -o jsonpath='{.status.controlPlaneNamespace}')
+oc --context=my-hub delete placementbinding -n secure-mcm-ns \
+  binding-kiali-operator binding-kiali-secure-mesh binding-kiali-remote-hub binding-kiali-secret \
+  --ignore-not-found
+oc --context=my-hub delete policy -n secure-mcm-ns \
+  policy-kiali-operator policy-kiali-secure-mesh policy-kiali-remote-hub policy-kiali-secret \
+  --ignore-not-found
+oc --context=my-hub delete placement kiali-home-placement kiali-remote-placement \
+  -n secure-mcm-ns --ignore-not-found
+
+# Belt and suspenders: CRs, cross-cluster secrets, operator, CRDs. The CRD
+# sweep also removes the OSSMConsole CRD, so the plugin must be gone (step 12).
+oc --context=my-spoke delete kiali kiali-secure-mesh -n $SECURE_CP_NS --ignore-not-found
+oc --context=my-spoke delete secret kiali-multi-cluster-secret -n $SECURE_CP_NS --ignore-not-found
+oc --context=my-hub delete kiali kiali-secure-mesh -n $SECURE_CP_NS --ignore-not-found
+oc --context=my-hub delete secret kiali-hub-kubeconfig -n secure-mcm-ns --ignore-not-found
+for CONTEXT in my-hub my-spoke; do
+  oc --context=$CONTEXT delete subscriptions.operators.coreos.com kiali-ossm \
+    -n openshift-operators --ignore-not-found
+  CSV=$(oc --context=$CONTEXT get csv -n openshift-operators -o name 2>/dev/null | grep kiali-operator)
+  [ -n "${CSV}" ] && oc --context=$CONTEXT delete ${CSV} -n openshift-operators
+  oc --context=$CONTEXT get crd -o name | grep 'kiali\.io' \
+    | xargs oc --context=$CONTEXT delete --ignore-not-found 2>/dev/null
+done
+# The "kiali" namespace is intentionally NOT deleted — it only holds dev
+# imagestreams pushed by a separate Kiali dev install (see DEV-INSTALL.md).
 
 # 13. Remove the backend controller
 helm uninstall multicluster-mesh-addon -n multicluster-mesh-system --kube-context=my-hub 2>/dev/null || true
