@@ -288,7 +288,7 @@ Prometheus auth secrets and ServiceAccounts are created in the Kiali **deploymen
 | `PodMonitor/istio-proxies-monitor-<ns>` | each `--app-namespaces` entry | When specified |
 | `PodMonitor/ztunnel-monitor` | `--ztunnel-namespace` | `--ambient` |
 | Legacy `ConfigMap/observability-metrics-custom-allowlist` | scraped namespaces | Only with `--collection-mode legacy` |
-| `Secret/acm-observability-certs`, `ConfigMap/kiali-cabundle` | Kiali deployment namespace | Kiali + `hub` backend |
+| `Secret/acm-observability-certs`, `ConfigMap/<kiali-name>-cabundle` | Kiali deployment namespace | Kiali + `hub` backend |
 | `Secret/prometheus-user-workload-token` | Kiali deployment namespace | Kiali + `local` backend |
 | Kiali CR patch (`external_services.prometheus`) | `--kiali-cr-namespace` | When `--kiali-cr-namespace` set |
 

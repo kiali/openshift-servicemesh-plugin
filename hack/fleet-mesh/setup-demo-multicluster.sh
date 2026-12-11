@@ -9,7 +9,12 @@
 #   --context-hub <ctx>           Hub kubeconfig context (default: my-hub)
 #   --context-spoke <ctx>         Spoke kubeconfig context (default: my-spoke)
 #   --spoke-name <name>           ACM ManagedCluster name (default: my-spoke)
-#   --install-ossmc <targets>     hub, spoke, both, or none (default: both; install only)
+#   --install-kiali <bool>        Install the secure-mesh Kiali via ACM policies — OLM
+#                                 kiali-ossm operator + server CR on the spoke + headless
+#                                 remote CR on the hub (default: true; install only)
+#   --install-ossmc <targets>     hub, both, or none (default: both; install only; the hub
+#                                 is always included — its console plugin provides the
+#                                 Fleet Service Mesh perspective)
 #   --install-mesh-hello <bool>   Deploy mesh-hello on hub/spoke (default: true; install only)
 #   --enable-observability <bool> Enable secure-mcm metrics when mesh-hello is installed (default: false; install only)
 #   --reduce-resources <bool>     Trim MCM istiod requests to 512Mi / 1 replica / no HPA
@@ -25,7 +30,13 @@
 #     policies on the hub (IstioCNI once per cluster; per-mesh Istio CR + east-west
 #     gateway with hub templates resolving the control plane namespace, cluster name,
 #     and network). No direct spoke access is needed for the Istio installation.
-#   - --install-ossmc / --install-mesh-hello / --enable-observability only affect install; uninstall always removes OSSMC, mesh-hello, and mesh observability.
+#   - --install-kiali / --install-ossmc / --install-mesh-hello / --enable-observability only affect install; uninstall always removes Kiali, OSSMC, mesh-hello, and mesh observability.
+#   - The Kiali operator Subscription (deployed whenever Kiali or OSSMC is
+#     requested) carries its env vars in spec.config.env: the ad-hoc image and
+#     namespace gates for dev builds, and the CR-namespace wildcard. OLM
+#     re-applies them on every Deployment re-render, so they survive operator
+#     upgrades. Recreating the Subscription without the config is the only way
+#     to lose them.
 #   - Pass the same --manage-acm-install value on install and uninstall for a full round-trip.
 #   - Spoke import/deregistration is always managed; only hub ACM install/removal is gated.
 
@@ -36,6 +47,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HUB_CTX="${HUB_CTX:-my-hub}"
 SPOKE_CTX="${SPOKE_CTX:-my-spoke}"
 SPOKE_NAME="${SPOKE_NAME:-my-spoke}"
+INSTALL_KIALI="${INSTALL_KIALI:-true}"
 INSTALL_OSSMC="${INSTALL_OSSMC:-both}"
 INSTALL_MESH_HELLO=true
 ENABLE_OBSERVABILITY=false
@@ -62,6 +74,13 @@ BACKEND_IMAGE_TAG="${BACKEND_IMAGE_TAG:-dev}"
 SECURE_CP_NAMESPACE="${SECURE_CP_NAMESPACE:-}"
 
 COMMAND=""
+
+# One Kiali instance observes the secure mesh only. The full CR (the actual
+# Kiali server) lives on the spoke — the resource-light cluster — while the hub
+# gets a headless remote CR (service account + viewer RBAC + OAuthClient
+# redirect, no pod). All four Kiali ACM policies live in secure-mcm-ns.
+KIALI_INSTANCE_NAME="kiali-secure-mesh"
+KIALI_HUB_KUBECONFIG_SECRET="kiali-hub-kubeconfig"
 
 info()  { echo "[INFO]  $(date '+%H:%M:%S') $*"; }
 warn()  { echo "[WARN]  $(date '+%H:%M:%S') $*" >&2; }
@@ -256,10 +275,14 @@ resolve_repos() {
 }
 
 validate_install_targets() {
+  # OSSMC is never installed on the spoke alone: the hub console plugin is
+  # what provides the Fleet Service Mesh perspective, so OSSMC must always
+  # include the hub.
   local setting=$1
   case "${setting}" in
-    none|hub|spoke|both) ;;
-    *) error "Invalid target '${setting}'. Use hub, spoke, both, or none." ;;
+    none|hub|both) ;;
+    spoke) error "Invalid target 'spoke'. OSSMC must include the hub — the Fleet Service Mesh perspective needs the hub console plugin. Use hub, both, or none." ;;
+    *) error "Invalid target '${setting}'. Use hub, both, or none." ;;
   esac
 }
 
@@ -289,7 +312,12 @@ Options:
   --context-hub <ctx>           Hub kubeconfig context (default: my-hub)
   --context-spoke <ctx>         Spoke kubeconfig context (default: my-spoke)
   --spoke-name <name>           ACM ManagedCluster name (default: my-spoke)
-  --install-ossmc <targets>     hub, spoke, both, or none (default: both; install only)
+  --install-kiali <bool>        Install the secure-mesh Kiali via ACM policies — OLM
+                                kiali-ossm operator + server CR on the spoke + headless
+                                remote CR on the hub (default: true; install only)
+  --install-ossmc <targets>     hub, both, or none (default: both; install only; the hub
+                                is always included — its console plugin provides the
+                                Fleet Service Mesh perspective)
   --install-mesh-hello <bool>   Deploy mesh-hello on hub/spoke (default: true; install only)
   --enable-observability <bool> Enable secure-mcm metrics when mesh-hello is installed (default: false; install only)
   --reduce-resources <bool>     Trim MCM istiod requests to 512Mi / 1 replica / no HPA
@@ -315,6 +343,12 @@ parse_args() {
       --context-hub) HUB_CTX="${2:?'--context-hub requires a value'}"; shift 2 ;;
       --context-spoke) SPOKE_CTX="${2:?'--context-spoke requires a value'}"; shift 2 ;;
       --spoke-name) SPOKE_NAME="${2:?'--spoke-name requires a value'}"; shift 2 ;;
+      --install-kiali)
+        case "${2,,}" in
+          true|false) INSTALL_KIALI="${2,,}"; shift 2 ;;
+          *) error "--install-kiali requires true or false" ;;
+        esac
+        ;;
       --install-ossmc) INSTALL_OSSMC="${2:?'--install-ossmc requires a value'}"; shift 2 ;;
       --install-mesh-hello)
         case "${2,,}" in
@@ -754,6 +788,489 @@ install_ossmc() {
   if needs_ossmc_on spoke; then
     install_ossmc_on_cluster "${SPOKE_CTX}" spoke
   fi
+}
+
+# ---------------------------------------------------------------------------
+# Kiali for the secure mesh — ACM-policy-distributed, spoke home + hub remote
+#
+# Four ConfigurationPolicies in secure-mcm-ns distribute everything; the only
+# direct oc commands are the ones a policy genuinely cannot do: creating the
+# Placements/Policies/PlacementBindings themselves (all hub objects, like the
+# Istio policies), minting the hub service-account token (a TokenRequest API
+# call, not an object), and pre-computing the spoke route host for the
+# redirect URI (hub templates cannot read a managed cluster's routes).
+# ---------------------------------------------------------------------------
+
+needs_kiali_or_ossmc() {
+  [ "${INSTALL_KIALI}" = true ] || [ "${INSTALL_OSSMC}" != "none" ]
+}
+
+wait_for_placement() {
+  local placement=$1
+  local expected=$2
+
+  local elapsed=0 selected decided
+  while true; do
+    selected=$(oc_hub get placement "${placement}" -n secure-mcm-ns \
+      -o jsonpath='{.status.numberOfSelectedClusters}' 2>/dev/null || true)
+    decided=$(oc_hub get placementdecision -n secure-mcm-ns \
+      -l cluster.open-cluster-management.io/placement="${placement}" \
+      -o jsonpath='{range .items[*].status.decisions[*]}{.clusterName}{"\n"}{end}' 2>/dev/null \
+      | sed '/^$/d' | sort -u | paste -sd, -) || decided=''
+    if [ "${selected}" = 1 ] && [ "${decided}" = "${expected}" ]; then
+      info "[ok] secure-mcm-ns/${placement} selected ${expected}"
+      return 0
+    fi
+    if [ "${elapsed}" -ge 120 ]; then
+      oc_hub describe placement "${placement}" -n secure-mcm-ns || true
+      die "Placement ${placement} did not select ${expected}"
+    fi
+    sleep 5
+    elapsed=$((elapsed + 5))
+  done
+}
+
+install_kiali_placements() {
+  if [ "${INSTALL_KIALI}" != true ]; then
+    return 0
+  fi
+
+  info "=== Creating Kiali Placements in secure-mcm-ns ==="
+  oc_hub apply -f - <<EOF
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: kiali-home-placement
+  namespace: secure-mcm-ns
+spec:
+  clusterSets:
+  - demo-cluster-set
+  # The single Kiali server belongs on the spoke: the hub already carries ACM,
+  # observability, and three istiods.
+  predicates:
+  - requiredClusterSelector:
+      labelSelector:
+        matchLabels:
+          name: ${SPOKE_NAME}
+  # Tolerate the OCM health taints so a temporary cluster outage does not evict
+  # the cluster from the decisions. See stolostron/multicluster-mesh-addon#291.
+  tolerations:
+  - key: cluster.open-cluster-management.io/unreachable
+    operator: Exists
+  - key: cluster.open-cluster-management.io/unavailable
+    operator: Exists
+---
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: kiali-remote-placement
+  namespace: secure-mcm-ns
+spec:
+  clusterSets:
+  - demo-cluster-set
+  # The hub gets only the headless remote CR — service account, viewer RBAC,
+  # and the OAuthClient redirect — never a Kiali server pod.
+  predicates:
+  - requiredClusterSelector:
+      labelSelector:
+        matchLabels:
+          local-cluster: "true"
+  tolerations:
+  - key: cluster.open-cluster-management.io/unreachable
+    operator: Exists
+  - key: cluster.open-cluster-management.io/unavailable
+    operator: Exists
+EOF
+
+  wait_for_placement kiali-home-placement "${SPOKE_NAME}"
+  wait_for_placement kiali-remote-placement local-cluster
+}
+
+install_kiali_operator() {
+  if ! needs_kiali_or_ossmc; then
+    info "=== Skipping Kiali operator (--install-kiali false and no OSSMC) ==="
+    return 0
+  fi
+
+  info "=== Creating Kiali operator policy (kiali-ossm Subscription on both clusters) ==="
+  oc_hub apply -n secure-mcm-ns -f - <<EOF
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: policy-kiali-operator
+spec:
+  remediationAction: enforce
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: kiali-operator-subscription
+        spec:
+          remediationAction: enforce
+          severity: medium
+          pruneObjectBehavior: DeleteIfCreated
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: operators.coreos.com/v1alpha1
+                kind: Subscription
+                metadata:
+                  name: kiali-ossm
+                  namespace: openshift-operators
+                spec:
+                  channel: stable
+                  name: kiali-ossm
+                  source: redhat-operators
+                  sourceNamespace: openshift-marketplace
+                  installPlanApproval: Automatic
+                  config:
+                    env:
+                    - name: ALLOW_AD_HOC_OSSMCONSOLE_IMAGE
+                      value: "true"
+                    - name: ALLOW_AD_HOC_KIALI_IMAGE
+                      value: "true"
+                    - name: ALLOW_AD_HOC_KIALI_NAMESPACE
+                      value: "true"
+                    - name: KIALI_CR_ALLOWED_NAMESPACES
+                      value: "**"
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: binding-kiali-operator
+placementRef:
+  apiGroup: cluster.open-cluster-management.io
+  kind: Placement
+  # The mesh Placement covers both clusters: the hub needs the operator anyway
+  # to reconcile the headless CR.
+  name: secure-demo-placement
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: policy-kiali-operator
+EOF
+
+  local oc_fn csv_name
+  for oc_fn in oc_hub oc_spoke; do
+    wait_for "Kiali operator CSV on $(${oc_fn} config current-context 2>/dev/null || echo cluster)" 600 \
+      "${oc_fn} get csv -n openshift-operators 2>/dev/null | grep -q kiali-operator"
+    csv_name=$(${oc_fn} get csv -n openshift-operators -o name 2>/dev/null | grep kiali-operator | head -1 || true)
+    ${oc_fn} wait "${csv_name}" -n openshift-operators \
+      --for=jsonpath='{.status.phase}'=Succeeded --timeout=600s
+  done
+  info "[ok] Kiali operator ready on both clusters"
+}
+
+install_kiali_secure_mesh() {
+  if [ "${INSTALL_KIALI}" != true ]; then
+    return 0
+  fi
+
+  info "=== Creating Kiali server policy (full CR on the spoke) ==="
+  oc_hub apply -n secure-mcm-ns -f - <<EOF
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: policy-kiali-secure-mesh
+spec:
+  remediationAction: enforce
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: kiali-secure-mesh-cr
+        spec:
+          remediationAction: enforce
+          severity: medium
+          pruneObjectBehavior: DeleteIfCreated
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: kiali.io/v1alpha1
+                kind: Kiali
+                metadata:
+                  name: ${KIALI_INSTANCE_NAME}
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "secure-mcm").status.controlPlaneNamespace hub}}'
+                spec:
+                  auth:
+                    strategy: openshift
+                    openshift:
+                      # Non-impersonation flow: the server calls the remote
+                      # hub with the token mounted from
+                      # kiali-multi-cluster-secret; CWA below gives that
+                      # service account viewer access cluster-wide.
+                      impersonation:
+                        enabled: false
+                  deployment:
+                    # Explicit so the service account, service, route, and
+                    # OAuthClient all derive from the instance name.
+                    instance_name: ${KIALI_INSTANCE_NAME}
+                    namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "secure-mcm").status.controlPlaneNamespace hub}}'
+                    # Per-namespace remote RBAC derived from discovery
+                    # selectors is a dev-operator-only feature; production
+                    # covers the remote view via cluster-wide viewer RBAC.
+                    # No manual remote RoleBindings.
+                    cluster_wide_access: true
+                    # Kiali's UI scope stays the secure mesh even with CWA.
+                    # The control plane and test-app namespaces share names on
+                    # both clusters, so one selector list serves home and
+                    # remote (mirrors the istiod discoverySelectors — see
+                    # install_mesh_istio_policy).
+                    discovery_selectors:
+                      default:
+                      - matchExpressions:
+                        - key: kubernetes.io/metadata.name
+                          operator: In
+                          values:
+                          - '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "secure-mcm").status.controlPlaneNamespace hub}}'
+                          - secure-mcm-testapp
+                  external_services:
+                    # enable-mesh-observability.sh patches the hub
+                    # Observatorium URL into this slot; the empty map marks
+                    # it and musthave tolerates the added fields.
+                    prometheus: {}
+                    grafana:
+                      enabled: false
+                  kubernetes_config:
+                    # Must equal the Istio multiCluster.clusterName so mesh
+                    # identities and metrics line up across clusters.
+                    cluster_name: '{{hub .ManagedClusterName hub}}'
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: binding-kiali-secure-mesh
+placementRef:
+  apiGroup: cluster.open-cluster-management.io
+  kind: Placement
+  name: kiali-home-placement
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: policy-kiali-secure-mesh
+EOF
+
+  wait_for "spoke Kiali CR ${KIALI_INSTANCE_NAME} Successful" 600 \
+    "oc_spoke get kiali ${KIALI_INSTANCE_NAME} -n ${SECURE_CP_NAMESPACE} -o jsonpath='{.status.conditions[?(@.type==\"Successful\")].status}' 2>/dev/null | grep -q True"
+  wait_for "spoke Kiali route" 300 \
+    "[ -n \"\$(oc_spoke get route ${KIALI_INSTANCE_NAME} -n ${SECURE_CP_NAMESPACE} -o jsonpath='{.spec.host}')\" ]"
+  info "[ok] Kiali server running on the spoke"
+}
+
+install_kiali_remote_hub() {
+  if [ "${INSTALL_KIALI}" != true ]; then
+    return 0
+  fi
+
+  # The headless CR's OAuthClient must redirect the hub's login flow back to
+  # the spoke Kiali. Hub templates cannot read a managed cluster's routes, so
+  # the route host is read directly here (pre-computed deterministic host as
+  # the fallback) and interpolated into the policy.
+  local route_host spoke_apps_domain
+  route_host=$(oc_spoke get route "${KIALI_INSTANCE_NAME}" -n "${SECURE_CP_NAMESPACE}" \
+    -o jsonpath='{.spec.host}' 2>/dev/null || true)
+  if [ -z "${route_host}" ]; then
+    spoke_apps_domain=$(oc_for_ctx "${SPOKE_CTX}" get ingresscontroller default \
+      -n openshift-ingress-operator -o jsonpath='{.status.domain}' 2>/dev/null || true)
+    route_host="${KIALI_INSTANCE_NAME}-${SECURE_CP_NAMESPACE}.${spoke_apps_domain}"
+  fi
+  local redirect_uri="https://${route_host}/api/auth/callback/local-cluster"
+
+  info "=== Creating Kiali remote policy (headless CR on the hub; redirect: ${redirect_uri}) ==="
+  oc_hub apply -n secure-mcm-ns -f - <<EOF
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: policy-kiali-remote-hub
+spec:
+  remediationAction: enforce
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: kiali-remote-hub-cr
+        spec:
+          remediationAction: enforce
+          severity: medium
+          pruneObjectBehavior: DeleteIfCreated
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: kiali.io/v1alpha1
+                kind: Kiali
+                metadata:
+                  name: ${KIALI_INSTANCE_NAME}
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "secure-mcm").status.controlPlaneNamespace hub}}'
+                spec:
+                  auth:
+                    strategy: openshift
+                    openshift:
+                      impersonation:
+                        enabled: false
+                      # Required for a remote-resources-only CR with openshift
+                      # auth: the operator creates the hub OAuthClient that
+                      # sends the login handshake back to the spoke Kiali.
+                      redirect_uris:
+                      - ${redirect_uri}
+                  deployment:
+                    instance_name: ${KIALI_INSTANCE_NAME}
+                    namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "secure-mcm").status.controlPlaneNamespace hub}}'
+                    # Headless: service account + cluster-wide viewer RBAC +
+                    # OAuthClient only — no server pod or route.
+                    remote_cluster_resources_only: true
+                    cluster_wide_access: true
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: binding-kiali-remote-hub
+placementRef:
+  apiGroup: cluster.open-cluster-management.io
+  kind: Placement
+  name: kiali-remote-placement
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: policy-kiali-remote-hub
+EOF
+
+  wait_for "hub Kiali CR ${KIALI_INSTANCE_NAME} Successful" 600 \
+    "oc_hub get kiali ${KIALI_INSTANCE_NAME} -n ${SECURE_CP_NAMESPACE} -o jsonpath='{.status.conditions[?(@.type==\"Successful\")].status}' 2>/dev/null | grep -q True"
+  info "[ok] Kiali remote resources created on the hub"
+}
+
+install_kiali_cross_cluster_secret() {
+  if [ "${INSTALL_KIALI}" != true ]; then
+    return 0
+  fi
+
+  info "=== Minting hub token and creating the spoke multi-cluster secret ==="
+
+  # The headless CR provisions <instance>-service-account on the hub; wait for
+  # it, then mint a long-lived TokenRequest token (re-minted on every install
+  # run — demo clusters live days-to-weeks, not years).
+  local sa_name="${KIALI_INSTANCE_NAME}-service-account"
+  wait_for "hub service account ${sa_name}" 300 \
+    "oc_hub get sa ${sa_name} -n ${SECURE_CP_NAMESPACE} &>/dev/null"
+
+  local token hub_server hub_ca_data
+  token=$(oc_hub create token "${sa_name}" -n "${SECURE_CP_NAMESPACE}" --duration=8760h)
+  hub_server=$(oc_hub config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+  hub_ca_data=$(oc_hub config view --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' 2>/dev/null || true)
+  if [ -z "${hub_ca_data}" ]; then
+    # Login kubeconfigs created with --insecure carry no CA data; without one
+    # the Kiali server cannot verify the hub API server and crash-loops on
+    # "x509: certificate signed by unknown authority". The cluster root CA
+    # (published by the RootCACertPublisher into every namespace) signs the
+    # API server's serving certificate and is the right fallback.
+    hub_ca_data=$(oc_hub get configmap kube-root-ca.crt -n default \
+      -o jsonpath='{.data.ca\.crt}' 2>/dev/null | base64 -w0 || true)
+  fi
+  [ -n "${hub_ca_data}" ] || die "Could not obtain the hub API server CA for the Kiali kubeconfig"
+
+  mkdir -p "${TMP_DIR}"
+  cat > "${TMP_DIR}/kiali-hub-kubeconfig" <<KUBECONFIG
+apiVersion: v1
+kind: Config
+clusters:
+- name: local-cluster
+  cluster:
+    server: ${hub_server}
+    certificate-authority-data: ${hub_ca_data}
+contexts:
+- name: default
+  context:
+    cluster: local-cluster
+    user: kiali
+    namespace: ${SECURE_CP_NAMESPACE}
+current-context: default
+preferences: {}
+users:
+- name: kiali
+  user:
+    token: ${token}
+KUBECONFIG
+
+  # The secret lives in secure-mcm-ns — the policy's own namespace — because
+  # the protected hub restricts hub-template lookups to that namespace; the
+  # policy references it via .PolicyMetadata.namespace for the same reason.
+  # It is only the lookup source for the secret policy below.
+  oc_hub create secret generic "${KIALI_HUB_KUBECONFIG_SECRET}" \
+    -n secure-mcm-ns \
+    --from-file=kubeconfig="${TMP_DIR}/kiali-hub-kubeconfig" \
+    --dry-run=client -o yaml | oc_hub apply -f -
+
+  # The policy below hub-template-lookups that secret and re-renders whenever
+  # it changes, so a re-minted token re-propagates on the next evaluation
+  # without any manual rollout.
+  info "=== Creating Kiali multi-cluster secret policy (spoke) ==="
+  oc_hub apply -n secure-mcm-ns -f - <<EOF
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: policy-kiali-secret
+spec:
+  remediationAction: enforce
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: kiali-multi-cluster-secret
+        spec:
+          remediationAction: enforce
+          severity: medium
+          pruneObjectBehavior: DeleteIfCreated
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: v1
+                kind: Secret
+                metadata:
+                  name: kiali-multi-cluster-secret
+                  namespace: '{{hub (lookup "mesh.open-cluster-management.io/v1alpha1" "MultiClusterMesh" .PolicyMetadata.namespace "secure-mcm").status.controlPlaneNamespace hub}}'
+                  labels:
+                    # Triggers the operator watch that rolls the Kiali pod
+                    # when this secret appears or changes.
+                    kiali.io/kiali-multi-cluster-secret: "true"
+                type: Opaque
+                data:
+                  # Key = the hub's mesh cluster name as Kiali displays and
+                  # correlates it — NOT the kube-context name. ("v1" is the
+                  # core API group; an empty apiVersion fails lookup. The
+                  # lookup namespace is .PolicyMetadata.namespace because the
+                  # protected hub restricts lookups to the policy namespace —
+                  # that is why kiali-hub-kubeconfig lives there.)
+                  local-cluster: '{{hub (lookup "v1" "Secret" .PolicyMetadata.namespace "${KIALI_HUB_KUBECONFIG_SECRET}").data.kubeconfig hub}}'
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: binding-kiali-secret
+placementRef:
+  apiGroup: cluster.open-cluster-management.io
+  kind: Placement
+  name: kiali-home-placement
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: policy-kiali-secret
+EOF
+
+  wait_for "Kiali secret policy compliant" 600 \
+    "test \"\$(oc_hub get policy policy-kiali-secret -n secure-mcm-ns -o jsonpath='{.status.compliant}' 2>/dev/null)\" = Compliant"
+  # The operator detects the labeled secret and rolls the Kiali pod with it
+  # mounted; the rollout wait doubles as the "secret actually landed" check.
+  wait_for "spoke Kiali rollout (multi-cluster secret mounted)" 600 \
+    "oc_spoke rollout status deployment/${KIALI_INSTANCE_NAME} -n ${SECURE_CP_NAMESPACE} --timeout=10s"
+  info "[ok] Kiali is in multi-cluster configuration"
 }
 
 CERT_MANAGER_TRUST_CHAIN='
@@ -1416,11 +1933,19 @@ install_mesh_observability() {
     --app-namespaces secure-mcm-testapp \
     --managed-cluster-name local-cluster
 
+  # The obs script defaults its Kiali CR name to "kiali" and dies on a
+  # mismatch, so point it at the demo instance explicitly.
+  local kiali_cr_args=()
+  if [ "${INSTALL_KIALI}" = true ]; then
+    kiali_cr_args=(--kiali-cr-namespace "${SECURE_CP_NAMESPACE}" --kiali-name "${KIALI_INSTANCE_NAME}")
+  fi
+
   info "=== Enabling secure-mcm metrics on spoke (${SPOKE_CTX}) ==="
   "${obs_script}" install \
     --hub-context "${HUB_CTX}" \
     --cluster-context "${SPOKE_CTX}" \
     --istio-namespace "${SECURE_CP_NAMESPACE}" \
+    "${kiali_cr_args[@]}" \
     --metrics-backend hub \
     --app-namespaces secure-mcm-testapp \
     --managed-cluster-name "${SPOKE_NAME}"
@@ -1430,11 +1955,20 @@ uninstall_mesh_observability() {
   local obs_script="${SCRIPT_DIR}/enable-mesh-observability.sh"
   [ -f "${obs_script}" ] || return 0
 
+  # Only pass the Kiali CR args when the CR exists: the obs script dies in
+  # validation when --kiali-cr-namespace points at nothing, and that would
+  # skip the UWM monitor removal for a Kiali-less install.
+  local kiali_cr_args=()
+  if oc_spoke get kiali "${KIALI_INSTANCE_NAME}" -n "${SECURE_CP_NAMESPACE}" &>/dev/null; then
+    kiali_cr_args=(--kiali-cr-namespace "${SECURE_CP_NAMESPACE}" --kiali-name "${KIALI_INSTANCE_NAME}")
+  fi
+
   info "=== Removing secure-mcm observability from spoke (${SPOKE_CTX}) ==="
   "${obs_script}" uninstall \
     --hub-context "${HUB_CTX}" \
     --cluster-context "${SPOKE_CTX}" \
     --istio-namespace "${SECURE_CP_NAMESPACE}" \
+    "${kiali_cr_args[@]}" \
     --metrics-backend hub \
     --app-namespaces secure-mcm-testapp \
     --managed-cluster-name "${SPOKE_NAME}" 2>/dev/null || true
@@ -1483,6 +2017,15 @@ verify_install() {
   echo "OSSM operator on spoke:"
   oc_spoke get csv -n openshift-operators 2>/dev/null | grep servicemesh || true
   echo ""
+  echo "Kiali policies (secure-mcm-ns):"
+  oc_hub get policy -n secure-mcm-ns 2>/dev/null | grep -E 'kiali|NAME' || true
+  echo ""
+  echo "Kiali CR on hub (headless):"
+  oc_hub get kiali -A 2>/dev/null || true
+  echo ""
+  echo "Kiali CR on spoke (server):"
+  oc_spoke get kiali -A 2>/dev/null || true
+  echo ""
   echo "secure-mcm clusterStatus:"
   oc_hub get multiclustermesh secure-mcm -n secure-mcm-ns \
     -o jsonpath='{.status.clusterStatus}' 2>/dev/null | jq . || true
@@ -1492,7 +2035,8 @@ verify_install() {
 }
 
 # Prints the URLs a user needs after a run: the OpenShift consoles, and on
-# install also the mesh-hello demo app (when deployed).
+# install also the Kiali UI (spoke, secure mesh) and the mesh-hello demo app
+# (when deployed).
 print_demo_urls() {
   local hub_console spoke_console
   hub_console=$(oc_hub whoami --show-console 2>/dev/null || true)
@@ -1507,6 +2051,15 @@ print_demo_urls() {
   [ "${COMMAND}" = install ] || return 0
 
   local cluster ctx hello_url
+  if [ "${INSTALL_KIALI}" = true ]; then
+    local kiali_url
+    kiali_url=$(oc_spoke get route "${KIALI_INSTANCE_NAME}" -n "${SECURE_CP_NAMESPACE}" \
+      -o jsonpath='https://{.spec.host}' 2>/dev/null || true)
+    echo ""
+    info "Kiali (secure mesh; home cluster = spoke, remote = local-cluster hub):"
+    info "  spoke (${SPOKE_CTX}): ${kiali_url:-unavailable}"
+  fi
+
   if [ "${INSTALL_MESH_HELLO}" = true ]; then
     echo ""
     info "mesh-hello demo URLs (auto-refreshing test app):"
@@ -1555,6 +2108,11 @@ do_install() {
   install_mcm_crs
   wait_for_reconciliation
   resolve_secure_cp_namespace
+  install_kiali_placements
+  install_kiali_operator
+  install_kiali_secure_mesh
+  install_kiali_remote_hub
+  install_kiali_cross_cluster_secret
   install_ossmc
   install_istio_resources
   verify_install
@@ -1735,6 +2293,56 @@ uninstall_ossmc() {
   uninstall_ossmc_on_cluster "${SPOKE_CTX}" spoke
 }
 
+# Removes everything the four Kiali policies distributed, plus the operator
+# itself. Must run AFTER uninstall_ossmc: deleting the kiali.io CRDs takes the
+# OSSMConsole CRD with them, so the OSSMConsole CR has to be gone first.
+# The "kiali" namespace (dev imagestreams from a separate Kiali dev install,
+# if you did one) is intentionally left in place.
+uninstall_kiali() {
+  info "=== Removing Kiali policies and PlacementBindings ==="
+  oc_hub delete placementbinding -n secure-mcm-ns \
+    binding-kiali-operator binding-kiali-secure-mesh binding-kiali-remote-hub binding-kiali-secret \
+    --ignore-not-found 2>/dev/null || true
+  oc_hub delete policy -n secure-mcm-ns \
+    policy-kiali-operator policy-kiali-secure-mesh policy-kiali-remote-hub policy-kiali-secret \
+    --ignore-not-found 2>/dev/null || true
+
+  info "=== Removing Kiali CRs, secrets, and operator directly (prune is async) ==="
+  local cpns
+  cpns=$(read_control_plane_namespace secure-mcm secure-mcm-ns 2>/dev/null \
+    || derive_control_plane_namespace secure-mcm-ns secure-mcm)
+  # Spoke: the Kiali server and its mounted multi-cluster secret.
+  oc_spoke delete kiali "${KIALI_INSTANCE_NAME}" -n "${cpns}" --ignore-not-found 2>/dev/null || true
+  oc_spoke delete secret kiali-multi-cluster-secret -n "${cpns}" --ignore-not-found 2>/dev/null || true
+  # Hub: the headless CR and the token-bearing source secret (in
+  # secure-mcm-ns, next to the policy that lookups it).
+  oc_hub delete kiali "${KIALI_INSTANCE_NAME}" -n "${cpns}" --ignore-not-found 2>/dev/null || true
+  oc_hub delete secret "${KIALI_HUB_KUBECONFIG_SECRET}" -n secure-mcm-ns --ignore-not-found 2>/dev/null || true
+
+  local oc_fn
+  for oc_fn in oc_hub oc_spoke; do
+    # Fully-qualified: on ACM hubs the short name matches ACM's subscription
+    # kind and silently deletes nothing.
+    "${oc_fn}" delete subscriptions.operators.coreos.com kiali-ossm \
+      -n openshift-operators --ignore-not-found 2>/dev/null || true
+  done
+  # Match on "kiali-operator" (the CSV/installplan names), not "kiali": the
+  # kiali namespace is intentionally kept and OLM copies unrelated operators'
+  # CSVs into it, so a bare "kiali" pattern matches their rows — deleting and
+  # re-matching copied CSVs until the cleanup wait expires.
+  delete_installplans_matching oc_hub hub 'kiali-operator'
+  delete_installplans_matching oc_spoke spoke 'kiali-operator'
+  delete_csvs_matching oc_hub hub 'kiali-operator' 300
+  delete_csvs_matching oc_spoke spoke 'kiali-operator' 300
+  # CRDs last (also removes the OSSMConsole CRD — hence the ordering).
+  delete_crds_matching oc_hub hub 'kiali\.io' 300
+  delete_crds_matching oc_spoke spoke 'kiali\.io' 300
+
+  info "=== Removing Kiali Placements ==="
+  oc_hub delete placement kiali-home-placement kiali-remote-placement \
+    -n secure-mcm-ns --ignore-not-found 2>/dev/null || true
+}
+
 uninstall_backend() {
   info "=== Removing backend controller ==="
   helm uninstall "${BACKEND_IMAGE_NAME}" -n "${BACKEND_NAMESPACE}" \
@@ -1770,6 +2378,16 @@ uninstall_acm_hub() {
 
   info "=== Removing ACM from hub ==="
   oc_hub delete mch multiclusterhub -n open-cluster-management --ignore-not-found --timeout=600s 2>/dev/null || true
+  # The MCH delete can hang forever: its finalize loop lists resources whose
+  # CRDs the sweep below removes (ACM 5.0.1 lists
+  # Subscription.apps.open-cluster-management.io), so a lingering finalizer
+  # blocks deletion — and an immediate reinstall patches the still-deleting
+  # object and never starts. Strip the finalizer if the object lingers.
+  if oc_hub get mch multiclusterhub -n open-cluster-management &>/dev/null; then
+    warn "MCH still present after delete; clearing its finalizers so it can finish deleting"
+    oc_hub patch mch multiclusterhub -n open-cluster-management \
+      --type=merge -p '{"metadata":{"finalizers":[]}}' 2>/dev/null || true
+  fi
   oc_hub delete subscription acm-operator-subscription -n open-cluster-management --ignore-not-found 2>/dev/null || true
 
   local csv
@@ -1807,16 +2425,18 @@ do_uninstall() {
   uninstall_infrastructure
   uninstall_sail_crds
   uninstall_ossmc
+  uninstall_kiali
   uninstall_backend
   deregister_spoke
   uninstall_acm_spoke
   uninstall_acm_hub
 
   info "=== Verifying CSV and CRD cleanup ==="
-  verify_operator_cleanup oc_hub hub 'servicemesh' 'sailoperator\.io|\.istio\.io|mesh\.open-cluster-management\.io'
+  verify_operator_cleanup oc_hub hub 'servicemesh|kiali-operator' \
+    'sailoperator\.io|\.istio\.io|mesh\.open-cluster-management\.io|kiali\.io'
   verify_operator_cleanup oc_spoke spoke \
-    'servicemesh|open-cluster-management|cluster-manager|multiclusterhub|klusterlet|advanced-cluster-management' \
-    'sailoperator\.io|\.istio\.io|\.open-cluster-management\.io'
+    'servicemesh|kiali-operator|open-cluster-management|cluster-manager|multiclusterhub|klusterlet|advanced-cluster-management' \
+    'sailoperator\.io|\.istio\.io|\.open-cluster-management\.io|kiali\.io'
   if [ "${MANAGE_ACM_INSTALL}" = "true" ]; then
     verify_operator_cleanup oc_hub hub \
       'advanced-cluster-management|open-cluster-management|cluster-manager|multiclusterhub|klusterlet|submariner|volsync' \
@@ -1838,6 +2458,7 @@ parse_args "$@"
 info "Hub context:        ${HUB_CTX}"
 info "Spoke context:      ${SPOKE_CTX}"
 info "Spoke name:         ${SPOKE_NAME}"
+info "install-kiali:      ${INSTALL_KIALI}"
 info "install-ossmc:      ${INSTALL_OSSMC}"
 info "manage-acm-install: ${MANAGE_ACM_INSTALL}"
 info "install-mesh-hello: ${INSTALL_MESH_HELLO}"

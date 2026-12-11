@@ -1258,10 +1258,17 @@ setup_kiali_hub_certs() {
       oc_cluster apply -f - >/dev/null
   fi
 
-  if resource_has_our_label configmap kiali-cabundle "${KIALI_DEPLOYMENT_NAMESPACE}"; then
-    info "[ok] kiali-cabundle already managed in ${KIALI_DEPLOYMENT_NAMESPACE}"
+  # The Kiali operator projects the additional CA bundle ConfigMap into the
+  # pod at /kiali-cabundle/additional-ca-bundle.pem only when it is named
+  # <instance_name>-cabundle. With the default instance name this is
+  # "kiali-cabundle"; for the secure-mesh demo instance (kiali-secure-mesh)
+  # it must follow --kiali-name or the server cannot verify the Observatorium
+  # TLS and reports "prometheus is disabled" / an empty graph.
+  local kiali_cabundle_cm="${KIALI_NAME}-cabundle"
+  if resource_has_our_label configmap "${kiali_cabundle_cm}" "${KIALI_DEPLOYMENT_NAMESPACE}"; then
+    info "[ok] ${kiali_cabundle_cm} already managed in ${KIALI_DEPLOYMENT_NAMESPACE}"
   else
-    oc_cluster create configmap kiali-cabundle \
+    oc_cluster create configmap "${kiali_cabundle_cm}" \
       -n "${KIALI_DEPLOYMENT_NAMESPACE}" \
       --from-file=additional-ca-bundle.pem="${TMP_DIR}/obs-server-ca.crt" \
       --dry-run=client -o yaml | \
@@ -1577,6 +1584,9 @@ uninstall_kiali_secrets() {
     return 0
   fi
   delete_if_managed secret acm-observability-certs "${KIALI_DEPLOYMENT_NAMESPACE}"
+  delete_if_managed configmap "${KIALI_NAME}-cabundle" "${KIALI_DEPLOYMENT_NAMESPACE}"
+  # Clean up the legacy fixed name used by earlier script versions so it
+  # cannot linger as an orphan.
   delete_if_managed configmap kiali-cabundle "${KIALI_DEPLOYMENT_NAMESPACE}"
   delete_if_managed secret prometheus-user-workload-token "${KIALI_DEPLOYMENT_NAMESPACE}"
   delete_if_managed sa kiali-prometheus-query "${KIALI_DEPLOYMENT_NAMESPACE}"
