@@ -39,7 +39,16 @@ const config: Configuration = {
       // Redirect to the editor.api entry point so @monaco-editor/react uses the bundled
       // monaco-editor instead of fetching it from cdn.jsdelivr.net at runtime. See
       // src/openshift/utils/MonacoSetup.ts for the matching loader/worker configuration.
-      'monaco-editor$': path.resolve(__dirname, 'node_modules/monaco-editor/esm/vs/editor/editor.api.js')
+      'monaco-editor$': path.resolve(__dirname, 'node_modules/monaco-editor/esm/vs/editor/editor.api.js'),
+      // monaco-editor 0.56+ package exports do not expose these deep ESM paths correctly.
+      'monaco-editor/esm/vs/languages/definitions/yaml/register.js': path.resolve(
+        __dirname,
+        'node_modules/monaco-editor/esm/vs/languages/definitions/yaml/register.js'
+      ),
+      'monaco-editor/esm/vs/editor/editor.worker.js': path.resolve(
+        __dirname,
+        'node_modules/monaco-editor/esm/vs/editor/editor.worker.js'
+      )
     },
     extensions: ['.ts', '.tsx', '.js', '.jsx'],
     // tsconfig.json intentionally omits baseUrl (deprecated in TS 6.0, removed in TS 7.0), but
