@@ -197,6 +197,18 @@ describe('resolveConsoleUrl', () => {
     });
   });
 
+  describe('troubleshooting route', () => {
+    test('should map /troubleshooting to /ossmconsole/troubleshooting', () => {
+      expect(resolveConsoleUrl('/troubleshooting')).toEqual('/ossmconsole/troubleshooting');
+    });
+
+    test('should preserve query parameters', () => {
+      expect(resolveConsoleUrl('/troubleshooting?showIgnored=true&refresh=60000')).toEqual(
+        '/ossmconsole/troubleshooting?showIgnored=true&refresh=60000'
+      );
+    });
+  });
+
   describe('workloads route', () => {
     test('should map /workloads to /ossmconsole/workloads', () => {
       expect(resolveConsoleUrl('/workloads')).toEqual('/ossmconsole/workloads');
