@@ -37,7 +37,7 @@ const TroubleshootingWithOLS: React.FC<TroubleshootingWithOLSProps> = ({ useOpen
   );
 };
 
-const TroubleshootingPageOSSMC: React.FC<void> = () => {
+const TroubleshootingPageOSSMC: React.FC = () => {
   const { pathname } = useLocation();
   // Console SDK hooks must run outside KialiContainer — its Redux Provider replaces Console state.
   const isLightspeedRunning = !!useFlag('LIGHTSPEED_PLUGIN');
