@@ -28,7 +28,7 @@ jobs:
       id: resolve
       run: |
         if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
-          BRANCHES=$(python3 -c "import json,sys; print(json.dumps([sys.argv[1].strip()]))" "${{ github.event.client_payload.branch }}")
+          BRANCHES='["${{ github.event.client_payload.branch }}"]'
         else
           BRANCHES=$(python3 -c "import json,sys; print(json.dumps([p.strip() for p in sys.argv[1].split(',') if p.strip()]))" "${{ github.event.inputs.branches }}")
         fi
