@@ -6,9 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       branches:
-        description: Branches to copy Kiali frontend (comma-separated)
+        description: >-
+          Kiali branch/tag per job (comma-separated). Use master to sync Kiali master
+          into OSSMC main; other names use the same ref on kiali/kiali and OSSMC.
         required: true
-        default: v2.27,v2.22,v2.17,v2.11,v2.4
+        default: master
         type: string
 
 permissions: read-all
@@ -36,6 +38,7 @@ jobs:
     needs: [initialize]
     permissions:
       contents: write
+      pull-requests: write
     runs-on: ubuntu-latest
     concurrency:
       group: copy-kiali-${{ matrix.branch }}
@@ -47,7 +50,7 @@ jobs:
     - name: Checkout branch
       uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
       with:
-        ref: ${{ matrix.branch }}
+        ref: ${{ matrix.branch == 'master' && 'main' || matrix.branch }}
 
     - name: Configure git
       run: |
@@ -57,14 +60,32 @@ jobs:
     - name: Copy Kiali source code
       env:
         BRANCH: ${{ matrix.branch }}
+        GH_TOKEN: ${{ github.token }}
       run: |
-        hack/copy-frontend-src-to-ossmc.sh --source-ref "$BRANCH" --skip-branch
+        if [ "$BRANCH" = "master" ]; then
+          OSSMC_BRANCH="main"
+          SOURCE_REF="master"
+        else
+          OSSMC_BRANCH="$BRANCH"
+          SOURCE_REF="$BRANCH"
+        fi
+
+        hack/copy-frontend-src-to-ossmc.sh --source-ref "$SOURCE_REF" --skip-branch
 
         git add plugin/src/kiali/ plugin/cypress/integration/kiali/
 
         if git diff-index --quiet HEAD --; then
-          echo "No frontend changes to sync for $BRANCH"
-        else
-          git commit --signoff -m "Copy of Kiali frontend source code from $BRANCH"
-          git push origin HEAD:refs/heads/$BRANCH
+          echo "No frontend changes to sync for $OSSMC_BRANCH (Kiali ref $SOURCE_REF)"
+          exit 0
         fi
+
+        SYNC_BRANCH="kiali-frontend-sync/${OSSMC_BRANCH}-$(date -u +%Y%m%d-%H%M%S)"
+        git checkout -b "$SYNC_BRANCH"
+        git commit --signoff -m "Copy of Kiali frontend source code from $SOURCE_REF"
+        git push origin "HEAD:refs/heads/$SYNC_BRANCH"
+
+        gh pr create \
+          --base "$OSSMC_BRANCH" \
+          --head "$SYNC_BRANCH" \
+          --title "[$OSSMC_BRANCH] Copy Kiali frontend from $SOURCE_REF" \
+          --body "Automated sync for OSSMC \`$OSSMC_BRANCH\` from [kiali/kiali](https://github.com/kiali/kiali) ref \`$SOURCE_REF\`."
