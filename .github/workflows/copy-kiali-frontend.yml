@@ -6,9 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       branches:
-        description: Branches to copy Kiali frontend (comma-separated)
+        description: >-
+          Kiali branch/tag per job (comma-separated). Use master to sync Kiali master
+          into OSSMC main; other names use the same ref on kiali/kiali and OSSMC.
         required: true
-        default: v2.27,v2.22,v2.17,v2.11,v2.4
+        default: master
         type: string
 
 permissions: read-all
@@ -28,7 +30,7 @@ jobs:
         if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
           BRANCHES='["${{ github.event.client_payload.branch }}"]'
         else
-          BRANCHES=$(python3 -c "import sys,json; print(json.dumps(sys.argv[1].split(',')))" "${{ github.event.inputs.branches }}")
+          BRANCHES=$(python3 -c "import json,sys; print(json.dumps([p.strip() for p in sys.argv[1].split(',') if p.strip()]))" "${{ github.event.inputs.branches }}")
         fi
         echo "branches=$BRANCHES" >> "$GITHUB_OUTPUT"
 
@@ -36,18 +38,20 @@ jobs:
     needs: [initialize]
     permissions:
       contents: write
+      pull-requests: write
     runs-on: ubuntu-latest
     concurrency:
       group: copy-kiali-${{ matrix.branch }}
       cancel-in-progress: true
     strategy:
+      fail-fast: false
       matrix:
-        branch: ${{ fromJson(needs.initialize.outputs.branches) }}
+        branch: ${{fromJson(needs.initialize.outputs.branches)}}
     steps:
     - name: Checkout branch
       uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
       with:
-        ref: ${{ matrix.branch }}
+        ref: ${{ matrix.branch == 'master' && 'main' || matrix.branch }}
 
     - name: Configure git
       run: |
@@ -57,14 +61,33 @@ jobs:
     - name: Copy Kiali source code
       env:
         BRANCH: ${{ matrix.branch }}
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        hack/copy-frontend-src-to-ossmc.sh --source-ref "$BRANCH" --skip-branch
+        set -euo pipefail
 
-        git add plugin/src/kiali/ plugin/cypress/integration/kiali/
-
-        if git diff-index --quiet HEAD --; then
-          echo "No frontend changes to sync for $BRANCH"
+        if [ "$BRANCH" = "master" ]; then
+          OSSMC_BRANCH="main"
+          SOURCE_REF="master"
         else
-          git commit --signoff -m "Copy of Kiali frontend source code from $BRANCH"
-          git push origin HEAD:refs/heads/$BRANCH
+          OSSMC_BRANCH="$BRANCH"
+          SOURCE_REF="$BRANCH"
+        fi
+
+        BASE_REV="$(git rev-parse HEAD)"
+        hack/copy-frontend-src-to-ossmc.sh --source-ref "$SOURCE_REF"
+
+        if [ "$(git rev-parse HEAD)" = "$BASE_REV" ]; then
+          echo "No frontend changes to sync for $OSSMC_BRANCH (Kiali ref $SOURCE_REF)"
+          exit 0
+        fi
+
+        SYNC_BRANCH="kiali-frontend-update-${BRANCH}-$(date -u +%F-%H-%M-%S)"
+        git branch -m "$SYNC_BRANCH"
+        git push origin "HEAD:refs/heads/$SYNC_BRANCH"
+
+        PR_TITLE="[$OSSMC_BRANCH] Copy Kiali frontend from $SOURCE_REF"
+        if ! gh pr create -B "$OSSMC_BRANCH" -H "$SYNC_BRANCH" -t "$PR_TITLE" \
+          -b "Automated sync for OSSMC \`$OSSMC_BRANCH\` from [kiali/kiali](https://github.com/kiali/kiali) ref \`$SOURCE_REF\`."; then
+          echo "::error::Pushed $SYNC_BRANCH but failed to create pull request; delete the branch or open a PR manually."
+          exit 1
         fi
