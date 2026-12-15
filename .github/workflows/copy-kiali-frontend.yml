@@ -70,18 +70,16 @@ jobs:
           SOURCE_REF="$BRANCH"
         fi
 
-        hack/copy-frontend-src-to-ossmc.sh --source-ref "$SOURCE_REF" --skip-branch
+        BASE_REV="$(git rev-parse HEAD)"
+        hack/copy-frontend-src-to-ossmc.sh --source-ref "$SOURCE_REF"
 
-        git add plugin/src/kiali/ plugin/cypress/integration/kiali/
-
-        if git diff-index --quiet HEAD --; then
+        if [ "$(git rev-parse HEAD)" = "$BASE_REV" ]; then
           echo "No frontend changes to sync for $OSSMC_BRANCH (Kiali ref $SOURCE_REF)"
           exit 0
         fi
 
         SYNC_BRANCH="kiali-frontend-sync/${OSSMC_BRANCH}-$(date -u +%Y%m%d-%H%M%S)"
-        git checkout -b "$SYNC_BRANCH"
-        git commit --signoff -m "Copy of Kiali frontend source code from $SOURCE_REF"
+        git branch -m "$SYNC_BRANCH"
         git push origin "HEAD:refs/heads/$SYNC_BRANCH"
 
         gh pr create \
