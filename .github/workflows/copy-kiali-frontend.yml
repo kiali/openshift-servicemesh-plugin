@@ -78,8 +78,7 @@ jobs:
           exit 0
         fi
 
-        SYNC_BRANCH="kiali-frontend-sync/${OSSMC_BRANCH}-$(date -u +%Y%m%d-%H%M%S)"
-        git branch -m "$SYNC_BRANCH"
+        SYNC_BRANCH="$(git branch --show-current)"
         git push origin "HEAD:refs/heads/$SYNC_BRANCH"
 
         gh pr create \
