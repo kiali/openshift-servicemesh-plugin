@@ -11,12 +11,19 @@ ENV HOME=/tmp/kiali
 
 # install required packages and oc bin
 WORKDIR /usr/bin
+# Pin the oc client version instead of tracking the moving "stable" alias and
+# verify the download against the mirror's published sha256sum.txt. Versioned
+# mirror directories are permanent; bump OCP_CLIENT_VERSION when the OCP
+# version the tests target moves.
+ARG OCP_CLIENT_VERSION=5.0.4
 RUN apt -y update && \
     apt install -y tar gzip bash gettext curl && \
     apt-get clean && \
-    curl -Lo ./oc.tar.gz https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable/openshift-client-linux.tar.gz && \
-    tar -xf oc.tar.gz && \
-    rm -f oc.tar.gz
+    curl -fsSLo ./sha256sum.txt https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OCP_CLIENT_VERSION}/sha256sum.txt && \
+    curl -fsSLo ./openshift-client-linux.tar.gz https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OCP_CLIENT_VERSION}/openshift-client-linux.tar.gz && \
+    grep 'openshift-client-linux.tar.gz$' sha256sum.txt | sha256sum -c - && \
+    tar -xf openshift-client-linux.tar.gz && \
+    rm -f openshift-client-linux.tar.gz sha256sum.txt
 
 # Copy the repo preserving the layout the e2e utils expect: demoApps resolves
 # the repo root from plugin/e2e/utils (../../..) and reads hack/ and

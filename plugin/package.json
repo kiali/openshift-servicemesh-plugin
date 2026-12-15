@@ -55,7 +55,7 @@
     "ts-node": "yarn i18n && ts-node -O '{\"module\":\"commonjs\"}'",
     "test": "yarn test:e2e:routes && rstest",
     "test:e2e:routes": "TS_NODE_COMPILER_OPTIONS='{\"module\":\"commonjs\",\"moduleResolution\":\"node\"}' node --require ts-node/register/transpile-only e2e/ossmc/utils/console-routes.unit.ts",
-    "lint": "eslint src cypress",
+    "lint": "eslint src cypress e2e",
     "lint:gherkin": "gherkin-lint -c .gherkin-lintrc cypress/integration/**/featureFiles/**/*.feature",
     "lint:gherkin:precommit": "if git diff --cached --name-only | grep -E '\\.feature$'; then npm run lint:gherkin; else true; fi",
     "lint:precommit": "if git diff --name-only HEAD | grep -E '\\.tsx?$'; then npm run lint; else true; fi",

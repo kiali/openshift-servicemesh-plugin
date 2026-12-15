@@ -30,7 +30,7 @@ Layout:
   either (it has latent type errors; Playwright transpiles without typechecking).
 
 Projects mirror the Cypress run scope `(@core-1 or @core-2 or @ambient or @waypoint or
-@waypoint-tracing) and not @skip-ossmc`: each project greps its tag and excludes `@skip-ossmc`.
+@waypoint-tracing)`: each project greps its tag.
 
 `playwright.config.ts` sets `PLAYWRIGHT_OSSMC=true` before the specs load: the vendored kiali
 tree branches on it for OSSMC-only UI differences (e.g. `/projects` detail links) and for the

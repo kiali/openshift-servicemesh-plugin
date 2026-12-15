@@ -51,7 +51,14 @@ const envGrepInvert = process.env.PLAYWRIGHT_GREP_INVERT ? new RegExp(process.en
 // the tour for its integration-test user agent (INTEGRATION_TEST_USER_AGENT in
 // openshift/console) — the same trick its own e2e suite uses — so match it
 // instead of dismissing the dialog per test.
-const chrome = { ...devices['Desktop Chrome'], userAgent: 'ConsoleIntegrationTestEnvironment' };
+// devices['Desktop Chrome'] bundles a 1280x720 viewport which would silently
+// override the top-level 1920x1080 viewport when spread into a project — the
+// same trap kiali's config documents. Re-assert the wider viewport here.
+const chrome = {
+  ...devices['Desktop Chrome'],
+  userAgent: 'ConsoleIntegrationTestEnvironment',
+  viewport: { width: 1920, height: 1080 }
+} as const;
 
 /**
  * Project-level grep replaces the top-level value instead of merging with it,
@@ -64,20 +71,17 @@ const chrome = { ...devices['Desktop Chrome'], userAgent: 'ConsoleIntegrationTes
 const projectGrep = (tag: RegExp): RegExp =>
   envGrep ? new RegExp(`(?=.*(?:${tag.source}))(?=.*(?:${envGrep.source}))`) : tag;
 
-/** Inverts combine by union: skip when the project skip OR the requested invert matches. */
-const projectGrepInvert = (): RegExp => {
-  const sources = ['@skip-ossmc'];
-  if (envGrepInvert) {
-    sources.push(envGrepInvert.source);
-  }
-  return new RegExp(`(?:${sources.join(')|(?:')})`);
-};
+/**
+ * Optional invert filter: PLAYWRIGHT_GREP_INVERT only. There is no @skip-ossmc
+ * tag to exclude — OSSMC-incompatible vendored tests skip themselves via
+ * test.skip(isOssmc()) under PLAYWRIGHT_OSSMC.
+ */
+const projectGrepInvert = (): RegExp | undefined => (envGrepInvert ? new RegExp(envGrepInvert.source) : undefined);
 
 /**
  * Projects mirror the Cypress run scope: (@core-1 or @core-2 or @ambient or
- * @waypoint or @waypoint-tracing) and not @skip-ossmc. Suite membership is
- * controlled by Playwright test tags (e.g. `{ tag: '@core-1' }`); every
- * project excludes @skip-ossmc. Overlapping tags use negative lookaheads
+ * @waypoint or @waypoint-tracing). Suite membership is controlled by Playwright
+ * test tags (e.g. `{ tag: '@core-1' }`). Overlapping tags use negative lookaheads
  * (e.g. @waypoint vs @waypoint-tracing). The setup project runs unfiltered —
  * see projectGrep above.
  */
@@ -117,7 +121,10 @@ export default defineConfig({
     {
       name: 'setup',
       testMatch: /auth\.setup\.ts/,
-      testDir: './e2e/global-setup'
+      testDir: './e2e/global-setup',
+      // Same Chrome profile and user agent as the suite projects so the
+      // post-login console landing page skips the guided tour here too.
+      use: { ...chrome }
     },
     {
       name: 'core-1',
