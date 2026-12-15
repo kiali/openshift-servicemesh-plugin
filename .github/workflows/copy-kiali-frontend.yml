@@ -26,41 +26,19 @@ jobs:
     steps:
     - name: Resolve branch list
       id: resolve
-      env:
-        DISPATCH_BRANCH: ${{ github.event.client_payload.branch }}
-        INPUT_BRANCHES: ${{ github.event.inputs.branches }}
       run: |
-        python3 <<'PY'
-        import json
-        import os
-        import sys
-
-        event = os.environ["GITHUB_EVENT_NAME"]
-        if event == "repository_dispatch":
-            branch = (os.environ.get("DISPATCH_BRANCH") or "").strip()
-            if not branch:
-                print("repository_dispatch requires client_payload.branch", file=sys.stderr)
-                sys.exit(1)
-            branches = [branch]
-        else:
-            raw = (os.environ.get("INPUT_BRANCHES") or "").strip()
-            if not raw:
-                print("workflow_dispatch requires branches input", file=sys.stderr)
-                sys.exit(1)
-            branches = [part.strip() for part in raw.split(",") if part.strip()]
-            if not branches:
-                print("branches input has no valid entries", file=sys.stderr)
-                sys.exit(1)
-
-        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-            out.write(f"branches={json.dumps(branches)}\n")
-        PY
+        if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
+          BRANCHES=$(python3 -c "import json,sys; print(json.dumps([sys.argv[1].strip()]))" "${{ github.event.client_payload.branch }}")
+        else
+          BRANCHES=$(python3 -c "import json,sys; print(json.dumps([p.strip() for p in sys.argv[1].split(',') if p.strip()]))" "${{ github.event.inputs.branches }}")
+        fi
+        echo "branches=$BRANCHES" >> "$GITHUB_OUTPUT"
 
   copy_kiali:
     needs: [initialize]
     permissions:
       contents: write
-      pull-requests: write  # needs to create PRs for protected base branches
+      pull-requests: write
     runs-on: ubuntu-latest
     concurrency:
       group: copy-kiali-${{ matrix.branch }}
@@ -83,9 +61,6 @@ jobs:
     - name: Copy Kiali source code
       env:
         BRANCH: ${{ matrix.branch }}
-        GITHUB_REPOSITORY: ${{ github.repository }}
-        GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
-        GITHUB_RUN_ID: ${{ github.run_id }}
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         set -euo pipefail
@@ -106,28 +81,13 @@ jobs:
           exit 0
         fi
 
-        SAFE_BRANCH="${BRANCH//\//-}"
-        SYNC_BRANCH="kiali-frontend-update-${SAFE_BRANCH}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        SYNC_BRANCH="kiali-frontend-update-${BRANCH}-$(date -u +%F-%H-%M-%S)"
         git branch -m "$SYNC_BRANCH"
         git push origin "HEAD:refs/heads/$SYNC_BRANCH"
 
         PR_TITLE="[$OSSMC_BRANCH] Copy Kiali frontend from $SOURCE_REF"
-        if [ "$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$OSSMC_BRANCH" --head "$SYNC_BRANCH" --json number --jq 'length')" -gt 0 ]; then
-          echo "Pull request already exists for branch $SYNC_BRANCH"
-          exit 0
-        fi
-
-        if gh pr list --repo "$GITHUB_REPOSITORY" --base "$OSSMC_BRANCH" --state open --search "in:title \"${PR_TITLE}\"" --json number --jq 'length | select(. > 0)' | grep -q .; then
-          echo "Open pull request with title already exists: $PR_TITLE"
-          exit 0
-        fi
-
-        if gh pr create --repo "$GITHUB_REPOSITORY" -B "$OSSMC_BRANCH" -H "$SYNC_BRANCH" -t "$PR_TITLE" \
+        if ! gh pr create -B "$OSSMC_BRANCH" -H "$SYNC_BRANCH" -t "$PR_TITLE" \
           -b "Automated sync for OSSMC \`$OSSMC_BRANCH\` from [kiali/kiali](https://github.com/kiali/kiali) ref \`$SOURCE_REF\`."; then
-          echo "Created pull request for $SYNC_BRANCH"
-        elif [ "$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$SYNC_BRANCH" --json number --jq 'length')" -gt 0 ]; then
-          echo "Pull request was created concurrently for $SYNC_BRANCH"
-        else
           echo "::error::Pushed $SYNC_BRANCH but failed to create pull request; delete the branch or open a PR manually."
           exit 1
         fi
