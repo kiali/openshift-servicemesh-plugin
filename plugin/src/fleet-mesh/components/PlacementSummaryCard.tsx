@@ -19,6 +19,7 @@ import { getPlacementProblem, trustDistributedCount } from '../utils/placementSe
 import { isConditionStale } from '../utils/statusUtils';
 import { placementDetailLink } from '../utils/linkUtils';
 import { useKialiTranslation } from 'utils/I18nUtils';
+import { HelpHint } from './HelpHint';
 
 interface PlacementSummaryCardProps {
   clusterStatuses: ClusterMeshStatus[];
@@ -112,7 +113,9 @@ export const PlacementSummaryCard: FC<PlacementSummaryCardProps> = ({
           <DescriptionListGroup>
             <DescriptionListTerm>
               <Tooltip content={t('The Placement resource that determines which clusters are selected for this mesh.')}>
-                <span>{t('Placement')}</span>
+                <span>
+                  {t('Placement')} <HelpHint />
+                </span>
               </Tooltip>
             </DescriptionListTerm>
             <DescriptionListDescription>
@@ -122,7 +125,9 @@ export const PlacementSummaryCard: FC<PlacementSummaryCardProps> = ({
           <DescriptionListGroup>
             <DescriptionListTerm>
               <Tooltip content={t('Shows whether current Placement decisions are available and up to date.')}>
-                <span>{t('Selection status')}</span>
+                <span>
+                  {t('Selection status')} <HelpHint />
+                </span>
               </Tooltip>
             </DescriptionListTerm>
             <DescriptionListDescription>
@@ -140,7 +145,9 @@ export const PlacementSummaryCard: FC<PlacementSummaryCardProps> = ({
                   'The number of clusters currently selected by this Placement, as published in its PlacementDecisions. These are the intended deployment targets.'
                 )}
               >
-                <span>{t('Placement selection')}</span>
+                <span>
+                  {t('Placement selection')} <HelpHint />
+                </span>
               </Tooltip>
             </DescriptionListTerm>
             <DescriptionListDescription data-test="placement-selected-count">
@@ -154,7 +161,9 @@ export const PlacementSummaryCard: FC<PlacementSummaryCardProps> = ({
                   'The number of clusters that MultiClusterMesh status reports as deployed. This can temporarily differ from Placement selection while deployment or removal is in progress.'
                 )}
               >
-                <span>{t('Deployed clusters')}</span>
+                <span>
+                  {t('Deployed clusters')} <HelpHint />
+                </span>
               </Tooltip>
             </DescriptionListTerm>
             <DescriptionListDescription data-test="placement-mesh-count">
@@ -168,7 +177,9 @@ export const PlacementSummaryCard: FC<PlacementSummaryCardProps> = ({
                   'The number of deployed clusters whose MultiClusterMesh status reports mesh trust (cacerts) as distributed.'
                 )}
               >
-                <span>{t('Trust distributed')}</span>
+                <span>
+                  {t('Trust distributed')} <HelpHint />
+                </span>
               </Tooltip>
             </DescriptionListTerm>
             <DescriptionListDescription data-test="placement-trust-distributed-count">
@@ -183,7 +194,9 @@ export const PlacementSummaryCard: FC<PlacementSummaryCardProps> = ({
                     'A summary of the rules this Placement uses to select clusters. View the Placement for complete policy details.'
                   )}
                 >
-                  <span>{t('Selection policy')}</span>
+                  <span>
+                    {t('Selection policy')} <HelpHint />
+                  </span>
                 </Tooltip>
               </DescriptionListTerm>
               <DescriptionListDescription>{selectionPolicy(result.placement.spec, t)}</DescriptionListDescription>

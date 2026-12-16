@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Trans } from 'react-i18next';
 import { useK8sWatchResource, Timestamp } from '@openshift-console/dynamic-plugin-sdk';
@@ -38,6 +38,33 @@ interface TrustStatusCardProps {
   issuerName: string;
   meshName: string;
   meshNamespace: string;
+}
+
+function trustStatusHeaderTooltip(t: (key: string) => string): ReactNode {
+  return (
+    <div>
+      <div>
+        {t(
+          'Whether the mesh root CA, signed by the cert-manager issuer configured for the mesh, has been distributed to this cluster, so its workloads can exchange trusted mTLS traffic with workloads on the other clusters in the mesh.'
+        )}
+      </div>
+      <div style={{ marginTop: '0.5rem' }}>
+        <div>
+          <strong>{t('Distributed')}:</strong>{' '}
+          {t('the add-on controller delivered the root CA certificate to this cluster.')}
+        </div>
+        <div>
+          <strong>{t('Pending')}:</strong> {t('distribution is in progress, or the outcome is not reported yet.')}
+        </div>
+        <div>
+          <strong>{t('Failed')}:</strong>{' '}
+          {t(
+            'distribution did not complete; workloads on this cluster cannot be trusted by the other clusters until it does.'
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -96,9 +123,7 @@ export const TrustStatusCard: FC<TrustStatusCardProps> = ({ clusterStatuses, iss
       },
       {
         key: 'trustStatus',
-        headerTooltip: t(
-          'The per-cluster TrustDistributed condition reported by the add-on controller in MultiClusterMesh status.'
-        ),
+        headerTooltip: trustStatusHeaderTooltip(t),
         label: t('Trust Status'),
         render: cs => <MeshStatus conditions={cs.conditions} conditionType="TrustDistributed" isCompact />,
         width: '20%'

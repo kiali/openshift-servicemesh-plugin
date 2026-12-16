@@ -7,12 +7,14 @@ import {
   DescriptionListDescription,
   DescriptionListGroup,
   DescriptionListTerm,
-  Spinner
+  Spinner,
+  Tooltip
 } from '@patternfly/react-core';
 import type { KialiLink } from '../types/kiali';
 import { kialiStandaloneLinkLabel, ossmcLinkLabel } from '../utils/observabilityLinkLabels';
 import { useKialiTranslation } from 'utils/I18nUtils';
 import { KialiExternalLink, OssmcConsoleLink } from './ObservabilityLinks';
+import { HelpHint } from './HelpHint';
 
 function firstStandaloneUrl(links: KialiLink[]): string | undefined {
   return links.find(link => link.standaloneUrl)?.standaloneUrl;
@@ -40,7 +42,11 @@ const ObservabilityCard: FC<{ links: KialiLink[]; loaded?: boolean }> = ({ links
           <DescriptionList isCompact isHorizontal>
             <DescriptionListGroup>
               <DescriptionListTerm>
-                <strong>{t('Kiali')}:</strong>
+                <Tooltip content={t('Opens this control plane in the standalone Kiali console for its cluster.')}>
+                  <span>
+                    <strong>{t('Kiali')}:</strong> <HelpHint />
+                  </span>
+                </Tooltip>
               </DescriptionListTerm>
               <DescriptionListDescription>
                 {standaloneUrl ? (
@@ -52,7 +58,11 @@ const ObservabilityCard: FC<{ links: KialiLink[]; loaded?: boolean }> = ({ links
             </DescriptionListGroup>
             <DescriptionListGroup>
               <DescriptionListTerm>
-                <strong>{t('OSSMC')}:</strong>
+                <Tooltip content={t('Opens this control plane in the OSSMC Service Mesh perspective.')}>
+                  <span>
+                    <strong>{t('OSSMC')}:</strong> <HelpHint />
+                  </span>
+                </Tooltip>
               </DescriptionListTerm>
               <DescriptionListDescription>
                 {ossmcUrl ? (

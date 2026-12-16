@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Card, CardBody, CardTitle, EmptyState, EmptyStateBody } from '@patternfly/react-core';
 import type { ClusterMeshStatus } from '../types/multiClusterMesh';
@@ -27,6 +27,31 @@ function categorizeDiscovery(cs: ClusterMeshStatus): DiscoveryCategory {
 
 interface DiscoveryStatusCardProps {
   clusterStatuses: ClusterMeshStatus[];
+}
+
+function discoveryStatusHeaderTooltip(t: (key: string) => string): ReactNode {
+  return (
+    <div>
+      <div>
+        {t(
+          'Whether the mesh has shared its cross-cluster endpoint discovery configuration with this cluster, so its services can reach, and be reached from, the other clusters in the mesh.'
+        )}
+      </div>
+      <div style={{ marginTop: '0.5rem' }}>
+        <div>
+          <strong>{t('Distributed')}:</strong>{' '}
+          {t('the add-on controller delivered the discovery configuration to this cluster.')}
+        </div>
+        <div>
+          <strong>{t('Pending')}:</strong> {t('delivery is in progress, or the outcome is not reported yet.')}
+        </div>
+        <div>
+          <strong>{t('Failed')}:</strong>{' '}
+          {t('delivery did not complete; cross-cluster service discovery will not work on this cluster until it does.')}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -61,9 +86,7 @@ export const DiscoveryStatusCard: FC<DiscoveryStatusCardProps> = ({ clusterStatu
       },
       {
         key: 'discoveryStatus',
-        headerTooltip: t(
-          'The per-cluster DiscoveryDistributed condition reported by the add-on controller in MultiClusterMesh status.'
-        ),
+        headerTooltip: discoveryStatusHeaderTooltip(t),
         label: t('Discovery Status'),
         render: cs => <MeshStatus conditions={cs.conditions} conditionType="DiscoveryDistributed" isCompact />,
         width: '25%'

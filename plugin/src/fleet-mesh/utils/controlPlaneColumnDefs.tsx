@@ -2,6 +2,7 @@ import type { TableColumn } from '@openshift-console/dynamic-plugin-sdk';
 import type { EnrichedControlPlane } from '../types/istio';
 import { getStatusRank } from './statusUtils';
 import { sortWithComparator } from './tableCallbacks';
+import { headerWithTooltip } from './columnTooltips';
 
 const compareCpMeshID = (a: EnrichedControlPlane, b: EnrichedControlPlane): number =>
   (a.meshID ?? '').localeCompare(b.meshID ?? '');
@@ -13,81 +14,72 @@ const compareCpType = (a: EnrichedControlPlane, b: EnrichedControlPlane): number
 export function buildControlPlaneTableColumns(t: (key: string) => string): TableColumn<EnrichedControlPlane>[] {
   return [
     {
+      ...headerWithTooltip(
+        t('Name'),
+        t('The name of the Istio custom resource for this control plane. Links to the control plane detail page.')
+      ),
       id: 'name',
-      sort: 'metadata.name',
-      title: t('Name'),
-      props: {
-        info: {
-          tooltip: t(
-            'The name of the Istio custom resource for this control plane. Links to the control plane detail page.'
-          )
-        }
-      }
+      sort: 'metadata.name'
     },
     {
+      ...headerWithTooltip(
+        t('Type'),
+        t(
+          'Managed: created for a MultiClusterMesh. Discovered: part of an unmanaged multi-cluster mesh. Standalone: not associated with a mesh.'
+        )
+      ),
       id: 'type',
-      sort: (data: EnrichedControlPlane[], dir: string) => sortWithComparator(data, dir, compareCpType),
-      title: t('Type'),
-      props: {
-        info: {
-          tooltip: t(
-            'Managed: created for a MultiClusterMesh. Discovered: part of an unmanaged multi-cluster mesh. Standalone: not associated with a mesh.'
-          )
-        }
-      }
+      sort: (data: EnrichedControlPlane[], dir: string) => sortWithComparator(data, dir, compareCpType)
     },
     {
+      ...headerWithTooltip(
+        t('Mesh ID'),
+        t('The identity shared by the control planes of a mesh, when this control plane belongs to one.')
+      ),
       id: 'meshID',
-      sort: (data: EnrichedControlPlane[], dir: string) => sortWithComparator(data, dir, compareCpMeshID),
-      title: t('Mesh ID'),
-      props: {
-        info: {
-          tooltip: t('The identity shared by the control planes of a mesh, when this control plane belongs to one.')
-        }
-      }
+      sort: (data: EnrichedControlPlane[], dir: string) => sortWithComparator(data, dir, compareCpMeshID)
     },
     {
+      ...headerWithTooltip(
+        t('Cluster'),
+        t('The managed cluster where this control plane runs. Links to the ACM cluster detail page.')
+      ),
       id: 'cluster',
-      sort: 'clusterName',
-      title: t('Cluster'),
-      props: {
-        info: { tooltip: t('The managed cluster where this control plane runs. Links to the ACM cluster detail page.') }
-      }
+      sort: 'clusterName'
     },
     {
+      ...headerWithTooltip(t('Namespace'), t('The namespace where the control plane runs on its cluster.')),
+      additional: true,
       id: 'namespace',
-      additional: true,
-      sort: 'controlPlaneNamespace',
-      title: t('Namespace'),
-      props: { info: { tooltip: t('The namespace where the control plane runs on its cluster.') } }
+      sort: 'controlPlaneNamespace'
     },
     {
+      ...headerWithTooltip(t('Version'), t('The Istio version this control plane runs.')),
+      additional: true,
       id: 'version',
-      additional: true,
-      sort: 'version',
-      title: t('Version'),
-      props: { info: { tooltip: t('The Istio version this control plane runs.') } }
+      sort: 'version'
     },
     {
-      id: 'observe',
+      ...headerWithTooltip(
+        t('Observe'),
+        t('A link to observe this control plane in Kiali or OSSMC, when observability is available.')
+      ),
       additional: true,
-      title: t('Observe'),
-      props: {
-        info: { tooltip: t('A link to observe this control plane in Kiali or OSSMC, when observability is available.') }
-      }
+      id: 'observe'
     },
     {
+      ...headerWithTooltip(t('Created'), t('When the Istio custom resource was created.')),
+      additional: true,
       id: 'created',
-      additional: true,
-      sort: 'metadata.creationTimestamp',
-      title: t('Created'),
-      props: { info: { tooltip: t('When the Istio custom resource was created.') } }
+      sort: 'metadata.creationTimestamp'
     },
     {
+      ...headerWithTooltip(
+        t('Status'),
+        t('The Ready condition of the Istio custom resource, as reported by the operator.')
+      ),
       id: 'status',
-      sort: (data: EnrichedControlPlane[], dir: string) => sortWithComparator(data, dir, compareCpStatusRank),
-      title: t('Status'),
-      props: { info: { tooltip: t('The Ready condition of the Istio custom resource, as reported by the operator.') } }
+      sort: (data: EnrichedControlPlane[], dir: string) => sortWithComparator(data, dir, compareCpStatusRank)
     }
   ];
 }

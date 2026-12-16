@@ -55,6 +55,7 @@ import { TrustStatusCard } from './TrustStatusCard';
 import { VirtualFilterTable } from './VirtualFilterTable';
 import type { CategoryLabel, VirtualFilterColumn } from './VirtualFilterTable';
 import { useKialiTranslation } from 'utils/I18nUtils';
+import { HelpHint } from './HelpHint';
 
 type ClusterCategory = 'inSync' | 'pendingDeployment' | 'pendingRemoval' | 'unavailable';
 
@@ -427,7 +428,7 @@ const MeshDetailContent: FC<{ name: string; ns: string }> = ({ ns, name }) => {
                     <DescriptionListTerm>
                       <Tooltip content={t('The identity shared by the Istio control planes that make up this mesh.')}>
                         <span>
-                          <strong>{t('Mesh ID')}</strong>
+                          <strong>{t('Mesh ID')}</strong> <HelpHint />
                         </span>
                       </Tooltip>
                     </DescriptionListTerm>
@@ -443,7 +444,7 @@ const MeshDetailContent: FC<{ name: string; ns: string }> = ({ ns, name }) => {
                         )}
                       >
                         <span>
-                          <strong>{t('Control Plane Namespace')}</strong>
+                          <strong>{t('Control Plane Namespace')}</strong> <HelpHint />
                         </span>
                       </Tooltip>
                     </DescriptionListTerm>
@@ -459,7 +460,7 @@ const MeshDetailContent: FC<{ name: string; ns: string }> = ({ ns, name }) => {
                         )}
                       >
                         <span>
-                          <strong>{t('cert-manager Issuer')}</strong>
+                          <strong>{t('cert-manager Issuer')}</strong> <HelpHint />
                         </span>
                       </Tooltip>
                     </DescriptionListTerm>
@@ -475,7 +476,7 @@ const MeshDetailContent: FC<{ name: string; ns: string }> = ({ ns, name }) => {
                         )}
                       >
                         <span>
-                          <strong>{t('Discovery Token Validity')}</strong>
+                          <strong>{t('Discovery Token Validity')}</strong> <HelpHint />
                         </span>
                       </Tooltip>
                     </DescriptionListTerm>
@@ -487,7 +488,7 @@ const MeshDetailContent: FC<{ name: string; ns: string }> = ({ ns, name }) => {
                     <DescriptionListTerm>
                       <Tooltip content={t('When the MultiClusterMesh resource was created.')}>
                         <span>
-                          <strong>{t('Created')}</strong>
+                          <strong>{t('Created')}</strong> <HelpHint />
                         </span>
                       </Tooltip>
                     </DescriptionListTerm>

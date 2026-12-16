@@ -23,7 +23,8 @@ import {
   Label,
   PageSection,
   Spinner,
-  Title
+  Title,
+  Tooltip
 } from '@patternfly/react-core';
 import type { Istio } from '../types/istio';
 import { istioModel } from '../types/istio';
@@ -41,6 +42,7 @@ import { CP_TYPES } from '../utils/cpTypeSegment';
 import type { CpType } from '../utils/cpTypeSegment';
 import { useKialiTranslation } from 'utils/I18nUtils';
 import ObservabilityCard from './ObservabilityCard';
+import { HelpHint } from './HelpHint';
 
 interface FleetRequestError {
   code?: number;
@@ -185,7 +187,15 @@ const ControlPlaneDetailContent: FC<{ cluster: string; name: string; type: CpTyp
                 <DescriptionList isCompact columnModifier={{ default: '2Col' }}>
                   <DescriptionListGroup>
                     <DescriptionListTerm>
-                      <strong>{t('Mesh ID')}</strong>
+                      <Tooltip
+                        content={t(
+                          'The identity shared by the control planes of the mesh this control plane belongs to. Links to the mesh detail page.'
+                        )}
+                      >
+                        <span>
+                          <strong>{t('Mesh ID')}</strong> <HelpHint />
+                        </span>
+                      </Tooltip>
                     </DescriptionListTerm>
                     <DescriptionListDescription>
                       {meshID ? (
@@ -205,13 +215,29 @@ const ControlPlaneDetailContent: FC<{ cluster: string; name: string; type: CpTyp
                   </DescriptionListGroup>
                   <DescriptionListGroup>
                     <DescriptionListTerm>
-                      <strong>{t('Network')}</strong>
+                      <Tooltip
+                        content={t(
+                          'The Istio network identity of the cluster hosting this control plane, used for split-horizon DNS.'
+                        )}
+                      >
+                        <span>
+                          <strong>{t('Network')}</strong> <HelpHint />
+                        </span>
+                      </Tooltip>
                     </DescriptionListTerm>
                     <DescriptionListDescription>{network ?? '-'}</DescriptionListDescription>
                   </DescriptionListGroup>
                   <DescriptionListGroup>
                     <DescriptionListTerm>
-                      <strong>{t('Cluster')}</strong>
+                      <Tooltip
+                        content={t(
+                          'The managed cluster where this control plane runs. Links to the ACM cluster detail page.'
+                        )}
+                      >
+                        <span>
+                          <strong>{t('Cluster')}</strong> <HelpHint />
+                        </span>
+                      </Tooltip>
                     </DescriptionListTerm>
                     <DescriptionListDescription>
                       <Link to={clusterDetailLink(cluster)}>{cluster}</Link>
@@ -219,19 +245,31 @@ const ControlPlaneDetailContent: FC<{ cluster: string; name: string; type: CpTyp
                   </DescriptionListGroup>
                   <DescriptionListGroup>
                     <DescriptionListTerm>
-                      <strong>{t('Control Plane Namespace')}</strong>
+                      <Tooltip content={t('The namespace where the control plane runs on its cluster.')}>
+                        <span>
+                          <strong>{t('Control Plane Namespace')}</strong> <HelpHint />
+                        </span>
+                      </Tooltip>
                     </DescriptionListTerm>
                     <DescriptionListDescription>{spec.namespace}</DescriptionListDescription>
                   </DescriptionListGroup>
                   <DescriptionListGroup>
                     <DescriptionListTerm>
-                      <strong>{t('Version')}</strong>
+                      <Tooltip content={t('The Istio version this control plane runs.')}>
+                        <span>
+                          <strong>{t('Version')}</strong> <HelpHint />
+                        </span>
+                      </Tooltip>
                     </DescriptionListTerm>
                     <DescriptionListDescription>{spec.version ?? '-'}</DescriptionListDescription>
                   </DescriptionListGroup>
                   <DescriptionListGroup>
                     <DescriptionListTerm>
-                      <strong>{t('Created')}</strong>
+                      <Tooltip content={t('When the Istio custom resource was created.')}>
+                        <span>
+                          <strong>{t('Created')}</strong> <HelpHint />
+                        </span>
+                      </Tooltip>
                     </DescriptionListTerm>
                     <DescriptionListDescription>
                       <Timestamp timestamp={istio.metadata?.creationTimestamp ?? ''} />
@@ -240,7 +278,15 @@ const ControlPlaneDetailContent: FC<{ cluster: string; name: string; type: CpTyp
                   {multiClusterName && (
                     <DescriptionListGroup>
                       <DescriptionListTerm>
-                        <strong>{t('Cluster Name (Istio)')}</strong>
+                        <Tooltip
+                          content={t(
+                            'The cluster name configured in the Istio values, used to identify this cluster within the mesh.'
+                          )}
+                        >
+                          <span>
+                            <strong>{t('Cluster Name (Istio)')}</strong> <HelpHint />
+                          </span>
+                        </Tooltip>
                       </DescriptionListTerm>
                       <DescriptionListDescription>{multiClusterName}</DescriptionListDescription>
                     </DescriptionListGroup>
