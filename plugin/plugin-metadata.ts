@@ -20,6 +20,7 @@ const metadata: ConsolePluginBuildMetadata = {
     NamespacesPage: './openshift/pages/NamespacesPage',
     ossmcInternalTechPreviewFlag: './openshift/flags/ossmcInternalTechPreviewFlag',
     OverviewPage: './openshift/pages/OverviewPage',
+    TroubleshootingPage: './openshift/pages/TroubleshootingPage',
     ReduxReducer: './kiali/reducers/index.ts',
     ServiceDetailsPage: './openshift/pages/ServiceDetailsPage',
     ServiceDetailsTab: './openshift/pages/ServiceMeshTabs/ServiceDetailsTab',

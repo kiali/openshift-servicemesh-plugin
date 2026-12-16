@@ -128,6 +128,10 @@ const handleMeshRoute = ({ path, webParams }: RouteContext): string => {
   return path.replace(/^\/mesh/, `/${OSSM_CONSOLE}/mesh`) + webParams;
 };
 
+const handleTroubleshootingRoute = ({ path, webParams }: RouteContext): string => {
+  return path.replace(/^\/troubleshooting/, `/${OSSM_CONSOLE}/troubleshooting`) + webParams;
+};
+
 const handleApplicationsRoute = ({ path, webParams }: RouteContext): string => {
   return path.replace(/^\/applications/, `/${OSSM_CONSOLE}/applications`) + webParams;
 };
@@ -245,6 +249,7 @@ type RouteHandler = (ctx: RouteContext) => string | null;
 const routeHandlers: Array<{ handler: RouteHandler; prefix: string }> = [
   { prefix: '/graph', handler: handleGraphRoute },
   { prefix: '/mesh', handler: handleMeshRoute },
+  { prefix: '/troubleshooting', handler: handleTroubleshootingRoute },
   { prefix: '/applications', handler: handleApplicationsRoute },
   { prefix: '/workloads', handler: handleWorkloadsRoute },
   { prefix: '/services', handler: handleServicesRoute },

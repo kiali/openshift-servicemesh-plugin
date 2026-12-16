@@ -22,16 +22,25 @@ When('cypress intercept hooks for sidebar are registered', () => {
   cy.intercept(`**/api/clusters/services*`).as('servicesRequest');
   cy.intercept(`**/api/clusters/workloads*`).as('workloadsRequest');
   cy.intercept(`**/api/istio/config?*`).as('istioConfigRequest');
+  cy.intercept(`**/api/ai/troubleshooting`).as('troubleshootingRequest');
 });
 
 Then('Service Mesh buttons are displayed', () => {
   // PF6 sets visibility:hidden on collapsed nav <li> parents, so be.visible
   // fails even when the menu is open. Using exist is intentional here.
-  ['Overview', 'Traffic Graph', 'Mesh', 'Namespaces', 'Applications', 'Services', 'Workloads', 'Istio Config'].forEach(
-    label => {
-      cy.get('a[data-test="nav"]').contains(label).should('exist');
-    }
-  );
+  [
+    'Overview',
+    'Traffic Graph',
+    'Mesh',
+    'Namespaces',
+    'Applications',
+    'Services',
+    'Workloads',
+    'Istio Config',
+    'Troubleshooting'
+  ].forEach(label => {
+    cy.get('a[data-test="nav"]').contains(label).should('exist');
+  });
 });
 
 When('user navigates to the OSSMC {string} page', (hrefName: string) => {
@@ -43,6 +52,7 @@ When('user navigates to the OSSMC {string} page', (hrefName: string) => {
     Overview: 'overview',
     Services: 'services',
     'Traffic Graph': 'graph',
+    Troubleshooting: 'troubleshooting',
     Workloads: 'workloads'
   };
   const path = hrefMap[hrefName];
@@ -56,6 +66,30 @@ When('user navigates to the OSSMC {string} page', (hrefName: string) => {
     .then(() => {
       cy.url().should('include', `/ossmconsole/${path}`);
     });
+});
+
+When('troubleshooting scan returns a problem', () => {
+  cy.intercept('POST', '**/api/ai/troubleshooting', {
+    statusCode: 200,
+    body: [
+      {
+        category: 'data_plane',
+        cluster: 'east',
+        id: 'dp-east-bookinfo-service-ratings',
+        impact: 'Ratings service is degraded',
+        namespace: 'bookinfo',
+        problem: 'health is DEGRADED',
+        resource: { kind: 'Service', name: 'ratings', namespace: 'bookinfo', type: 'service' },
+        ruleId: 'dp-resource-unhealthy',
+        severity: 'warning',
+        suggestedPrompt: 'Why is ratings degraded?',
+        target: 'Service: bookinfo/ratings',
+        title: 'Service "ratings" is DEGRADED'
+      }
+    ]
+  }).as('troubleshootingRequest');
+  cy.getBySel('refresh-button').click({ force: true });
+  cy.wait('@troubleshootingRequest');
 });
 
 Then('user sees the overview cards', () => {
@@ -142,4 +176,23 @@ Then('user sees the mesh side panel', () => {
         });
       });
   });
+});
+
+Then('user sees the troubleshooting page', () => {
+  cy.url().should('include', '/ossmconsole/troubleshooting');
+  cy.getBySel('troubleshooting-page').should('be.visible');
+  cy.getBySel('ai-troubleshooting').should('be.visible');
+  cy.wait('@troubleshootingRequest').then(interception => {
+    expect(interception.response?.statusCode).to.eq(200);
+  });
+});
+
+Then('user sees the Fix it with AI button', () => {
+  cy.getBySel('ai-troubleshooting').should('be.visible');
+  cy.getBySel('ai-troubleshooting-fix-with-ai').should('be.visible');
+});
+
+Then('user does not see the Fix it with AI button', () => {
+  cy.getBySel('ai-troubleshooting').should('be.visible');
+  cy.getBySel('ai-troubleshooting-fix-with-ai').should('not.exist');
 });

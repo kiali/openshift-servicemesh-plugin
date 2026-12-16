@@ -55,3 +55,20 @@ Feature: Kiali sidebar integration with OCP Console
     When user navigates to the OSSMC "Istio Config" page
     And user selects the "bookinfo" namespace
     Then user sees Istio Config list
+
+  Scenario: Troubleshooting page is displayed correctly
+    When user navigates to the OSSMC "Troubleshooting" page
+    Then user sees the troubleshooting page
+
+  # Requires OpenShift Lightspeed (OLS) plugin installed and LIGHTSPEED_PLUGIN flag true.
+  @ols
+  Scenario: Troubleshooting Fix it with AI is shown when OLS is active
+    When user navigates to the OSSMC "Troubleshooting" page
+    And troubleshooting scan returns a problem
+    Then user sees the Fix it with AI button
+
+  # Default CI clusters do not install OLS; Fix it with AI must stay hidden.
+  Scenario: Troubleshooting Fix it with AI is hidden when OLS is inactive
+    When user navigates to the OSSMC "Troubleshooting" page
+    And troubleshooting scan returns a problem
+    Then user does not see the Fix it with AI button
