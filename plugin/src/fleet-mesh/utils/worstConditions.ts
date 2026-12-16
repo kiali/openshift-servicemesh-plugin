@@ -1,6 +1,6 @@
 import type { K8sCondition } from '../types/common';
 import type { EnrichedControlPlane } from '../types/istio';
-import { getStatusRank } from '../utils/statusUtils';
+import { STATUS_RANK, getStatusRank } from '../utils/statusUtils';
 
 export function worstConditions(planes: EnrichedControlPlane[]): {
   conditions: K8sCondition[] | undefined;
@@ -15,7 +15,7 @@ export function worstConditions(planes: EnrichedControlPlane[]): {
       worst = cp.status?.conditions;
     }
   }
-  return { conditions: worst, rank: worstRank === -1 ? 1 : worstRank };
+  return { conditions: worst, rank: worstRank === -1 ? STATUS_RANK.unknown : worstRank };
 }
 
 /**
@@ -30,9 +30,9 @@ export function mergeManagedMeshStatus(
   planes: EnrichedControlPlane[]
 ): { conditions: K8sCondition[] | undefined; rank: number } {
   const mcmRank = getStatusRank(mcmConditions);
-  // A red MCM cannot be worsened by control planes (red is the max rank), so
-  // the plane list is not examined at all in that case.
-  if (mcmRank === 3 || planes.length === 0) {
+  // A failed MCM cannot be worsened by control planes (failure is the max
+  // severity), so the plane list is not examined at all in that case.
+  if (mcmRank === STATUS_RANK.failure || planes.length === 0) {
     return { conditions: mcmConditions, rank: mcmRank };
   }
 
@@ -43,7 +43,8 @@ export function mergeManagedMeshStatus(
   let sawUnhealthy = false;
   let sawNotUnhealthy = false;
   for (const cp of planes) {
-    if (getStatusRank(cp.status?.conditions) >= 2) {
+    // Not Ready or worse (Not Ready, Degraded, Failure) counts as unhealthy.
+    if (getStatusRank(cp.status?.conditions) >= STATUS_RANK.notReady) {
       sawUnhealthy = true;
     } else {
       sawNotUnhealthy = true;
@@ -51,16 +52,16 @@ export function mergeManagedMeshStatus(
     if (sawUnhealthy && sawNotUnhealthy) break;
   }
 
-  let cpRank = 0;
+  let cpRank = STATUS_RANK.healthy;
   if (sawUnhealthy) {
-    cpRank = sawNotUnhealthy ? 2 : 3;
+    cpRank = sawNotUnhealthy ? STATUS_RANK.degraded : STATUS_RANK.failure;
   }
 
   if (cpRank <= mcmRank) {
     return { conditions: mcmConditions, rank: mcmRank };
   }
 
-  if (cpRank === 3) {
+  if (cpRank === STATUS_RANK.failure) {
     return {
       conditions: [
         {
@@ -70,7 +71,7 @@ export function mergeManagedMeshStatus(
           type: 'Ready'
         }
       ],
-      rank: 3
+      rank: STATUS_RANK.failure
     };
   }
   return {
@@ -83,6 +84,6 @@ export function mergeManagedMeshStatus(
         type: 'ControlPlanesHealthy'
       }
     ],
-    rank: 2
+    rank: STATUS_RANK.degraded
   };
 }

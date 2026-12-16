@@ -247,7 +247,7 @@ If you do not see the perspective, tech preview is not enabled or you are not on
 
 Landing page for fleet health.
 
-- **Meshes** — Count of meshes and a status breakdown (ready / not ready / degraded / unknown). **View all** opens the Meshes page.
+- **Meshes** — Count of meshes and a status breakdown (failure / degraded / healthy / not ready / unknown), ordered worst-first. **View all** opens the Meshes page.
 - **Control Planes** — Same idea for every Istio control plane for every mesh the hub can see. **View all** opens the Control Planes page.
 - **Recent Issues** — The newest failing conditions from meshes and control planes, with links to the matching detail page.
 
@@ -264,7 +264,7 @@ Columns include mesh ID, type, name, MCM namespace and Placement (managed meshes
 
 The **Operator** column counts the mesh's member clusters where the mesh operator appears to be installed, of the clusters in MCM status. The operator is a prerequisite you install (see [What the add-on does versus what you still own](#what-the-add-on-does-versus-what-you-still-own)); a cluster without it never gets a control plane. **Orange** with a tooltip naming clusters means the operator is missing there. **Grey** means the status of at least one cluster could not be determined — hover to see which; the count is still shown for the clusters that are confirmed. Detection matches the operator Deployment by the `app.kubernetes.io/component=sail-operator` label that both the productized OSSM and upstream Sail operators carry. The Meshes filter bar's **Operator** filter matches the status word — `installed`, `missing`, or `unknown`. Select **Operator** in the filter dropdown before typing; the column header tooltip lists the words. Like all fleet data, operator status reflects what your user is allowed to read: a user who cannot read Deployments in the operator's namespace may see a cluster as missing or unknown where an administrator sees installed.
 
-Managed mesh status in the list and Overview merges the MultiClusterMesh conditions with the health of the mesh's member control planes: an add-on reconciliation failure remains visible even when its Istio control planes are healthy, and unhealthy control planes degrade the mesh (a full control-plane outage marks it not ready). Discovered mesh status comes from the observed Istio conditions. Check the Control Planes view for Istio readiness separately from the managed mesh's reconciliation status.
+Managed mesh status in the list and Overview merges the MultiClusterMesh conditions with the health of the mesh's member control planes: an add-on reconciliation failure remains visible even when its Istio control planes are healthy, unhealthy control planes degrade the mesh, and a full control-plane outage marks it failed. Discovered mesh status comes from the observed Istio conditions. Check the Control Planes view for Istio readiness separately from the managed mesh's reconciliation status.
 
 Open a row to see that mesh's details:
 

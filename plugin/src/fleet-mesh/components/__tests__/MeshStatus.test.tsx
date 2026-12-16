@@ -72,10 +72,10 @@ describe('MeshStatus', () => {
     it.each([
       ['CertificatePending', 'Certificate Pending'],
       ['DistributionPending', 'Distribution Pending']
-    ])('renders an orange label for the transient %s reason', (reason, label) => {
+    ])('renders a blue (not ready) label for the transient %s reason', (reason, label) => {
       const condition: K8sCondition = { type: 'TrustDistributed', status: 'False', reason };
       render(<MeshStatus conditions={[condition]} conditionType="TrustDistributed" />);
-      expect(screen.getByText(label).closest('.pf-v6-c-label')).toHaveClass('pf-m-orange');
+      expect(screen.getByText(label).closest('.pf-v6-c-label')).toHaveClass('pf-m-blue');
     });
   });
 
@@ -129,17 +129,17 @@ describe('getStatusRank', () => {
     expect(getStatusRank([])).toBe(1);
   });
 
-  it('ranks orange (degraded non-target) as 2', () => {
+  it('ranks orange (degraded non-target) as 3', () => {
     const conditions: K8sCondition[] = [{ type: 'Other', status: 'False', reason: 'X' }];
-    expect(getStatusRank(conditions, 'Ready')).toBe(2);
+    expect(getStatusRank(conditions, 'Ready')).toBe(3);
   });
 
-  it('ranks red (False) as 3', () => {
-    expect(getStatusRank([readyFalse])).toBe(3);
+  it('ranks red (False) as 4', () => {
+    expect(getStatusRank([readyFalse])).toBe(4);
   });
 
   it('uses provided conditionType for ranking', () => {
     expect(getStatusRank([trustDistributed], 'TrustDistributed')).toBe(0);
-    expect(getStatusRank([trustPending], 'TrustDistributed')).toBe(3);
+    expect(getStatusRank([trustPending], 'TrustDistributed')).toBe(4);
   });
 });
