@@ -88,7 +88,7 @@ describe('OverviewPage', () => {
       mockDefaults({ mcmsLoaded: false, mcmsError, items: [makeItem({ kind: 'discovered' })] });
       render(<OverviewPage />);
       expect(screen.queryByLabelText('Loading fleet meshes')).not.toBeInTheDocument();
-      expect(screen.getByTestId('donut-segment-Ready')).toHaveTextContent('Ready: 1');
+      expect(screen.getByTestId('donut-segment-Healthy')).toHaveTextContent('Healthy: 1');
     }
   );
 
@@ -111,13 +111,13 @@ describe('OverviewPage', () => {
     expect(donuts[0]).toHaveAttribute('data-subtitle', 'total');
   });
 
-  it('shows donut chart for degraded meshes in card body', () => {
+  it('shows donut chart for failed meshes in card body', () => {
     const items = [makeItem({ conditions: [{ type: 'Ready', status: 'False', reason: 'ClustersNotReady' }] })];
     mockDefaults({ items, enrichmentLoaded: true });
     render(<OverviewPage />);
     const donuts = screen.getAllByTestId('chart-donut');
     expect(donuts.length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByTestId('donut-segment-Not Ready')).toBeInTheDocument();
+    expect(screen.getByTestId('donut-segment-Failure')).toBeInTheDocument();
   });
 
   it('classifies mesh as Degraded when Ready=True but secondary condition is False', () => {
@@ -146,7 +146,7 @@ describe('OverviewPage', () => {
     mockDefaults({ items, enrichmentLoaded: true });
     render(<OverviewPage />);
     expect(screen.getByTestId('donut-segment-Degraded')).toHaveTextContent('Degraded: 0');
-    expect(screen.getByTestId('donut-segment-Ready')).toHaveTextContent('Ready: 1');
+    expect(screen.getByTestId('donut-segment-Healthy')).toHaveTextContent('Healthy: 1');
   });
 
   it('shows donut chart for control plane health in card body', () => {
@@ -227,7 +227,7 @@ describe('OverviewPage', () => {
   it('keeps managed counts visible when Search fails before its first load', () => {
     mockDefaults({ items: [makeItem()], searchLoaded: false, searchError: new Error('Search unavailable') });
     render(<OverviewPage />);
-    expect(screen.getByTestId('donut-segment-Ready')).toHaveTextContent('Ready: 1');
+    expect(screen.getByTestId('donut-segment-Healthy')).toHaveTextContent('Healthy: 1');
     expect(screen.getByText('Unable to load control plane data. Some meshes may not be shown.')).toBeInTheDocument();
     expect(screen.queryByText('Discovered meshes are unavailable.')).not.toBeInTheDocument();
   });

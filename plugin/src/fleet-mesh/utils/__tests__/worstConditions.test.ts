@@ -15,7 +15,7 @@ describe('worstConditions', () => {
     ];
 
     const result = worstConditions(planes);
-    expect(result.rank).toBe(3);
+    expect(result.rank).toBe(4);
     expect(result.conditions).toEqual([{ type: 'Ready', status: 'False', reason: 'ReconcileError' }]);
   });
 
@@ -95,7 +95,7 @@ describe('mergeManagedMeshStatus', () => {
 
   it('degrades the mesh when only some control planes are unhealthy', () => {
     const result = mergeManagedMeshStatus(mcmGreen, [healthyCp, unhealthyCp]);
-    expect(result.rank).toBe(2);
+    expect(result.rank).toBe(3);
     expect(result.conditions).toEqual([
       { type: 'Ready', status: 'True' },
       {
@@ -107,12 +107,12 @@ describe('mergeManagedMeshStatus', () => {
     ]);
   });
 
-  it('marks the mesh not ready when all control planes are unhealthy', () => {
+  it('marks the mesh failed when all control planes are unhealthy', () => {
     const result = mergeManagedMeshStatus(mcmGreen, [
       unhealthyCp,
       makeEnrichedCP({ clusterName: 'cluster-c', status: unhealthyCp.status })
     ]);
-    expect(result.rank).toBe(3);
+    expect(result.rank).toBe(4);
     expect(result.conditions).toEqual([
       {
         message: 'All control planes are not ready',
@@ -126,7 +126,7 @@ describe('mergeManagedMeshStatus', () => {
   it('preserves MCM failures regardless of healthy control planes', () => {
     const result = mergeManagedMeshStatus(mcmRed, [healthyCp]);
     expect(result.conditions).toBe(mcmRed);
-    expect(result.rank).toBe(3);
+    expect(result.rank).toBe(4);
   });
 
   it('does not worsen a green MCM when control plane status is unknown', () => {
@@ -138,6 +138,6 @@ describe('mergeManagedMeshStatus', () => {
 
   it('worsens an unknown MCM status when some control planes are unhealthy', () => {
     const result = mergeManagedMeshStatus(undefined, [healthyCp, unhealthyCp]);
-    expect(result.rank).toBe(2);
+    expect(result.rank).toBe(3);
   });
 });

@@ -1,6 +1,24 @@
 import type { K8sCondition } from '../types/common';
 
-export type StatusColor = 'green' | 'red' | 'orange' | 'grey';
+export type StatusCategory = 'failure' | 'degraded' | 'healthy' | 'notReady' | 'unknown';
+export type StatusColor = 'red' | 'orange' | 'green' | 'blue' | 'grey';
+
+const categoryColor: Record<StatusCategory, StatusColor> = {
+  degraded: 'orange',
+  failure: 'red',
+  healthy: 'green',
+  notReady: 'blue',
+  unknown: 'grey'
+};
+
+/** Numeric severity for sorting; higher = worse. */
+export const STATUS_RANK: Record<StatusCategory, number> = {
+  degraded: 3,
+  failure: 4,
+  healthy: 0,
+  notReady: 2,
+  unknown: 1
+};
 
 export function isConditionStale(condition: K8sCondition | undefined, generation: number | undefined): boolean {
   return (
@@ -77,9 +95,18 @@ export function translateStatusLabel(label: string, t: (key: string) => string):
 export function deriveStatus(
   conditions?: K8sCondition[],
   conditionType?: string
-): { color: StatusColor; label: string } {
+): { category: StatusCategory; color: StatusColor; label: string } {
+  const status = (
+    category: StatusCategory,
+    label: string
+  ): { category: StatusCategory; color: StatusColor; label: string } => ({
+    category,
+    color: categoryColor[category],
+    label
+  });
+
   if (!conditions || conditions.length === 0) {
-    return { label: 'Unknown', color: 'grey' };
+    return status('unknown', 'Unknown');
   }
 
   const targetType = conditionType ?? 'Ready';
@@ -89,32 +116,33 @@ export function deriveStatus(
       if (targetType === 'Ready') {
         const hasDegradedSecondary = conditions.some(c => c.type !== targetType && c.status === 'False');
         if (hasDegradedSecondary) {
-          return { label: 'Degraded', color: 'orange' };
+          return status('degraded', 'Degraded');
         }
       }
-      return { label: trueLabels[targetType] ?? targetType, color: 'green' };
+      return status('healthy', trueLabels[targetType] ?? targetType);
     }
     if (target.status === 'Unknown') {
-      return { label: 'Unknown', color: 'grey' };
+      return status('unknown', 'Unknown');
     }
     const reason = target.reason ?? `Not ${targetType}`;
-    const label = friendlyReasons[reason] ?? reason;
-    return { label, color: transientReasons.has(reason) ? 'orange' : 'red' };
+    // Transient reasons are operations still in progress: the resource is not
+    // ready yet rather than failed, so they map to the blue Not Ready bucket.
+    return status(transientReasons.has(reason) ? 'notReady' : 'failure', friendlyReasons[reason] ?? reason);
   }
 
   const degraded = conditions.find(c => c.status !== 'True');
   if (degraded) {
-    return { label: degraded.reason ?? degraded.type, color: 'orange' };
+    return status('degraded', degraded.reason ?? degraded.type);
   }
 
-  return { label: 'Healthy', color: 'green' };
+  return status('healthy', 'Healthy');
 }
 
-/** Returns a numeric rank for sorting: 0 (green/healthy) through 3 (red/degraded). */
+export function getStatusCategory(conditions?: K8sCondition[], conditionType?: string): StatusCategory {
+  return deriveStatus(conditions, conditionType).category;
+}
+
+/** Returns a numeric severity for sorting: 0 (healthy) through 4 (failure). */
 export function getStatusRank(conditions?: K8sCondition[], conditionType?: string): number {
-  const { color } = deriveStatus(conditions, conditionType);
-  if (color === 'green') return 0;
-  if (color === 'grey') return 1;
-  if (color === 'orange') return 2;
-  return 3;
+  return STATUS_RANK[getStatusCategory(conditions, conditionType)];
 }

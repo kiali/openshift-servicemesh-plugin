@@ -36,13 +36,9 @@ function countByStatus<T>(
   getConditions: (item: T) => K8sCondition[] | undefined,
   conditionType?: string
 ): StatusCounts {
-  const counts = { degraded: 0, notReady: 0, ready: 0, unknown: 0 };
+  const counts: StatusCounts = { degraded: 0, failure: 0, healthy: 0, notReady: 0, unknown: 0 };
   for (const item of items) {
-    const { color } = deriveStatus(getConditions(item), conditionType);
-    if (color === 'green') counts.ready++;
-    else if (color === 'orange') counts.degraded++;
-    else if (color === 'grey') counts.unknown++;
-    else counts.notReady++;
+    counts[deriveStatus(getConditions(item), conditionType).category]++;
   }
   return counts;
 }
@@ -204,7 +200,7 @@ const OverviewPage: FC = () => {
                       <TopologyIcon style={{ marginRight: '0.5rem' }} />
                       <Tooltip
                         content={t(
-                          'A mesh is a set of clusters whose Istio control planes share a mesh ID and work together. Managed meshes are stitched together via a MultiClusterMesh resource on the hub; discovered meshes are observed in the fleet without a MultiClusterMesh CR involved in managing them.'
+                          "A mesh is a set of control planes that share a mesh ID and together manage the application workloads on the mesh's clusters. Managed meshes are stitched together via a MultiClusterMesh resource on the hub; discovered meshes are observed in the fleet without a MultiClusterMesh CR involved in managing them."
                         )}
                       >
                         <span>

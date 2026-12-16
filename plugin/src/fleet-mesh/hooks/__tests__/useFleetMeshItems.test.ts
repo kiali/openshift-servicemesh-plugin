@@ -156,7 +156,7 @@ describe('useFleetMeshItems', () => {
     const { result } = renderHook(() => useFleetMeshItems());
     const discovered = result.current.items.find(i => i.kind === 'discovered');
 
-    expect(discovered!.statusRank).toBe(3);
+    expect(discovered!.statusRank).toBe(4);
     expect(discovered!.conditions).toEqual([{ type: 'Ready', status: 'False', reason: 'ReconcileError' }]);
   });
 
@@ -210,7 +210,7 @@ describe('useFleetMeshItems', () => {
       const managed = result.current.items.find(i => i.kind === 'managed');
 
       expect(managed!.conditions).toEqual(mcm.status?.conditions);
-      expect(managed!.statusRank).toBe(3);
+      expect(managed!.statusRank).toBe(4);
     }
   );
 
@@ -236,13 +236,13 @@ describe('useFleetMeshItems', () => {
     const { result } = renderHook(() => useFleetMeshItems());
     const managed = result.current.items.find(i => i.kind === 'managed');
 
-    expect(managed!.statusRank).toBe(2);
+    expect(managed!.statusRank).toBe(3);
     expect(managed!.conditions).toContainEqual(
       expect.objectContaining({ reason: 'SomeControlPlanesNotReady', status: 'False' })
     );
   });
 
-  it('marks a managed mesh not ready when all of its control planes are unhealthy', () => {
+  it('marks a managed mesh failed when all of its control planes are unhealthy', () => {
     const mcm = makeMesh({
       metadata: { name: 'my-mesh', namespace: 'mesh-system', creationTimestamp: '2026-06-22T12:00:00Z' },
       status: { conditions: [{ type: 'Ready', status: 'True' }], clusterStatus: [{ clusterName: 'cluster-a' }] }
@@ -258,7 +258,7 @@ describe('useFleetMeshItems', () => {
     const { result } = renderHook(() => useFleetMeshItems());
     const managed = result.current.items.find(i => i.kind === 'managed');
 
-    expect(managed!.statusRank).toBe(3);
+    expect(managed!.statusRank).toBe(4);
     expect(managed!.conditions).toContainEqual(
       expect.objectContaining({ reason: 'AllControlPlanesNotReady', status: 'False' })
     );
