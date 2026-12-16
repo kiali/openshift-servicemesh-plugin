@@ -1,0 +1,12 @@
+# Never bake local run state or secrets into the published test images.
+# plugin/playwright/.auth/user.json holds storageState session cookies;
+# reports and test-results are regenerated inside the container anyway.
+plugin/playwright/
+
+# Local Cypress credentials
+plugin/cypress.env.json
+
+# Dependencies are installed inside the image; a host copy bloats the build
+# context and can break yarn install --immutable on platform mismatch.
+plugin/node_modules
+plugin/.yarn
