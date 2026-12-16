@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Flex, FlexItem, SearchInput, ToggleGroup, ToggleGroupItem, Tooltip } from '@patternfly/react-core';
 import { useVirtualRows } from '../hooks/useVirtualRows';
 import { useKialiTranslation } from 'utils/I18nUtils';
+import { HelpHint } from './HelpHint';
 
 export interface CategoryLabel {
   key: string;
@@ -112,7 +113,9 @@ export function VirtualFilterTable<T>({
               <th className="pf-v6-c-table__th" scope="col" style={{ width: col.width }} key={col.key}>
                 {col.headerTooltip ? (
                   <Tooltip content={col.headerTooltip}>
-                    <span>{t(col.label)}</span>
+                    <span>
+                      {t(col.label)} <HelpHint />
+                    </span>
                   </Tooltip>
                 ) : (
                   t(col.label)

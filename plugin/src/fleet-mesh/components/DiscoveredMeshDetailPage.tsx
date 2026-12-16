@@ -47,6 +47,7 @@ import { VirtualFilterTable } from './VirtualFilterTable';
 import type { CategoryLabel, VirtualFilterColumn } from './VirtualFilterTable';
 import { useVirtualRows } from '../hooks/useVirtualRows';
 import { useKialiTranslation } from 'utils/I18nUtils';
+import { HelpHint } from './HelpHint';
 
 const CONDITION_COL_WIDTHS = ['12%', '12%', '14%', '10%', '12%', '25%', '15%'];
 const CONDITION_COL_KEYS = [
@@ -234,7 +235,9 @@ const DiscoveredMeshDetailContent: FC<{ meshID: string }> = ({ meshID }) => {
       networks.join(', ')
     ) : (
       <Tooltip content={networks.join(', ')}>
-        <span>{t('Multiple networks')}</span>
+        <span>
+          {t('Multiple networks')} <HelpHint />
+        </span>
       </Tooltip>
     );
 
@@ -288,7 +291,7 @@ const DiscoveredMeshDetailContent: FC<{ meshID: string }> = ({ meshID }) => {
                     <DescriptionListTerm>
                       <Tooltip content={t('The identity shared by the observed Istio control planes in this mesh.')}>
                         <span>
-                          <strong>{t('Mesh ID')}</strong>
+                          <strong>{t('Mesh ID')}</strong> <HelpHint />
                         </span>
                       </Tooltip>
                     </DescriptionListTerm>
@@ -302,7 +305,7 @@ const DiscoveredMeshDetailContent: FC<{ meshID: string }> = ({ meshID }) => {
                         )}
                       >
                         <span>
-                          <strong>{t('Networks')}</strong>
+                          <strong>{t('Networks')}</strong> <HelpHint />
                         </span>
                       </Tooltip>
                     </DescriptionListTerm>
@@ -314,7 +317,7 @@ const DiscoveredMeshDetailContent: FC<{ meshID: string }> = ({ meshID }) => {
                         content={t('The number of distinct clusters where control planes of this mesh were observed.')}
                       >
                         <span>
-                          <strong>{t('Clusters')}</strong>
+                          <strong>{t('Clusters')}</strong> <HelpHint />
                         </span>
                       </Tooltip>
                     </DescriptionListTerm>
@@ -324,7 +327,7 @@ const DiscoveredMeshDetailContent: FC<{ meshID: string }> = ({ meshID }) => {
                     <DescriptionListTerm>
                       <Tooltip content={t('The oldest creation time among the control planes observed in this mesh.')}>
                         <span>
-                          <strong>{t('Created')}</strong>
+                          <strong>{t('Created')}</strong> <HelpHint />
                         </span>
                       </Tooltip>
                     </DescriptionListTerm>
@@ -395,37 +398,51 @@ const DiscoveredMeshDetailContent: FC<{ meshID: string }> = ({ meshID }) => {
                           <tr className="pf-v6-c-table__tr">
                             <th className="pf-v6-c-table__th" scope="col" style={{ width: CONDITION_COL_WIDTHS[0] }}>
                               <Tooltip content={t('The cluster reporting this condition.')}>
-                                <span>{t('Cluster')}</span>
+                                <span>
+                                  {t('Cluster')} <HelpHint />
+                                </span>
                               </Tooltip>
                             </th>
                             <th className="pf-v6-c-table__th" scope="col" style={{ width: CONDITION_COL_WIDTHS[1] }}>
                               <Tooltip content={t('The control plane reporting this condition.')}>
-                                <span>{t('Control Plane')}</span>
+                                <span>
+                                  {t('Control Plane')} <HelpHint />
+                                </span>
                               </Tooltip>
                             </th>
                             <th className="pf-v6-c-table__th" scope="col" style={{ width: CONDITION_COL_WIDTHS[2] }}>
                               <Tooltip content={t('The type of condition reported by the control plane.')}>
-                                <span>{t('Type')}</span>
+                                <span>
+                                  {t('Type')} <HelpHint />
+                                </span>
                               </Tooltip>
                             </th>
                             <th className="pf-v6-c-table__th" scope="col" style={{ width: CONDITION_COL_WIDTHS[3] }}>
                               <Tooltip content={t('The condition status: True, False, or Unknown.')}>
-                                <span>{t('Status')}</span>
+                                <span>
+                                  {t('Status')} <HelpHint />
+                                </span>
                               </Tooltip>
                             </th>
                             <th className="pf-v6-c-table__th" scope="col" style={{ width: CONDITION_COL_WIDTHS[4] }}>
                               <Tooltip content={t('A machine-readable reason code for the condition.')}>
-                                <span>{t('Reason')}</span>
+                                <span>
+                                  {t('Reason')} <HelpHint />
+                                </span>
                               </Tooltip>
                             </th>
                             <th className="pf-v6-c-table__th" scope="col" style={{ width: CONDITION_COL_WIDTHS[5] }}>
                               <Tooltip content={t('A human-readable message explaining the condition.')}>
-                                <span>{t('Message')}</span>
+                                <span>
+                                  {t('Message')} <HelpHint />
+                                </span>
                               </Tooltip>
                             </th>
                             <th className="pf-v6-c-table__th" scope="col" style={{ width: CONDITION_COL_WIDTHS[6] }}>
                               <Tooltip content={t('When the condition last changed status.')}>
-                                <span>{t('Last Transition')}</span>
+                                <span>
+                                  {t('Last Transition')} <HelpHint />
+                                </span>
                               </Tooltip>
                             </th>
                           </tr>

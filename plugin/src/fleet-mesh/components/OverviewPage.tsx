@@ -29,6 +29,7 @@ import type { StatusCounts } from './StatusDonutChart';
 import { cpTypeSegment } from '../utils/cpTypeSegment';
 import { useKialiTranslation } from 'utils/I18nUtils';
 import { isOssmAcmAddonMissing } from '../../openshift/utils/watchErrors';
+import { HelpHint } from './HelpHint';
 
 function countByStatus<T>(
   items: T[],
@@ -201,7 +202,15 @@ const OverviewPage: FC = () => {
                   <CardTitle style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span>
                       <TopologyIcon style={{ marginRight: '0.5rem' }} />
-                      {t('Meshes')}
+                      <Tooltip
+                        content={t(
+                          'A mesh is a set of clusters whose Istio control planes share a mesh ID and work together. Managed meshes are stitched together via a MultiClusterMesh resource on the hub; discovered meshes are observed in the fleet without a MultiClusterMesh CR involved in managing them.'
+                        )}
+                      >
+                        <span>
+                          {t('Meshes')} <HelpHint />
+                        </span>
+                      </Tooltip>
                     </span>
                     <Link to="/fleet-mesh/meshes" style={{ fontSize: 'var(--pf-v6-global--FontSize--sm)' }}>
                       {t('View all')}
@@ -266,7 +275,15 @@ const OverviewPage: FC = () => {
                   <CardTitle style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span>
                       <ServerIcon style={{ marginRight: '0.5rem' }} />
-                      {t('Control Planes')}
+                      <Tooltip
+                        content={t(
+                          'A control plane manages the proxies on one cluster of a mesh, providing them with routing configuration and certificates through the istiod service.'
+                        )}
+                      >
+                        <span>
+                          {t('Control Planes')} <HelpHint />
+                        </span>
+                      </Tooltip>
                     </span>
                     <Link to="/fleet-mesh/control-planes" style={{ fontSize: 'var(--pf-v6-global--FontSize--sm)' }}>
                       {t('View all')}
@@ -322,13 +339,27 @@ const OverviewPage: FC = () => {
                         <thead className="pf-v6-c-table__thead">
                           <tr className="pf-v6-c-table__tr">
                             <th className="pf-v6-c-table__th" scope="col">
-                              {t('Source')}
+                              <Tooltip
+                                content={t('The mesh or control plane reporting the issue. Links to its detail page.')}
+                              >
+                                <span>
+                                  {t('Source')} <HelpHint />
+                                </span>
+                              </Tooltip>
                             </th>
                             <th className="pf-v6-c-table__th" scope="col">
-                              {t('Status')}
+                              <Tooltip content={t('The issue status, derived from the reported condition.')}>
+                                <span>
+                                  {t('Status')} <HelpHint />
+                                </span>
+                              </Tooltip>
                             </th>
                             <th className="pf-v6-c-table__th" scope="col">
-                              {t('Last Transition')}
+                              <Tooltip content={t('When the condition last changed status.')}>
+                                <span>
+                                  {t('Last Transition')} <HelpHint />
+                                </span>
+                              </Tooltip>
                             </th>
                           </tr>
                         </thead>

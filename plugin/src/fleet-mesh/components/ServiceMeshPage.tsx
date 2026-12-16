@@ -22,6 +22,7 @@ import { fuzzyCaseInsensitive } from '../utils/filterUtils';
 import type { RowSearchFilter } from '../utils/filterUtils';
 import { useKialiTranslation } from 'utils/I18nUtils';
 import { sortWithComparator } from '../utils/tableCallbacks';
+import { headerWithTooltip } from '../utils/columnTooltips';
 import { isOssmAcmAddonMissing } from '../../openshift/utils/watchErrors';
 import type { OperatorStatusByCluster } from '../utils/operatorPresence';
 import { summarizeOperatorStatus } from '../utils/operatorPresence';
@@ -78,88 +79,70 @@ function buildColumns(
 ): TableColumn<FleetMeshItem>[] {
   return [
     {
-      title: t('Mesh ID'),
-      props: {
-        info: {
-          tooltip: t(
-            'The identity shared by the Istio control planes that make up this mesh. Links to the mesh detail page.'
-          )
-        }
-      },
+      ...headerWithTooltip(
+        t('Mesh ID'),
+        t('The identity shared by the Istio control planes that make up this mesh. Links to the mesh detail page.')
+      ),
       id: 'meshID',
       sort: (data: FleetMeshItem[], dir: string) => sortWithComparator(data, dir, compareMeshID)
     },
     {
-      title: t('Type'),
-      props: {
-        info: {
-          tooltip: t(
-            'Managed meshes are created by a MultiClusterMesh resource. Discovered meshes are observed in the fleet without one.'
-          )
-        }
-      },
+      ...headerWithTooltip(
+        t('Type'),
+        t(
+          'Managed meshes are created by a MultiClusterMesh resource. Discovered meshes are observed in the fleet without one.'
+        )
+      ),
       id: 'type',
       sort: (data: FleetMeshItem[], dir: string) => sortWithComparator(data, dir, compareMeshType)
     },
     {
-      title: t('Name'),
+      ...headerWithTooltip(
+        t('Name'),
+        t(
+          'Managed: the MultiClusterMesh name. Discovered: the mesh ID, or the cluster and control plane name for standalone control planes.'
+        )
+      ),
       additional: true,
-      props: {
-        info: {
-          tooltip: t(
-            'Managed: the MultiClusterMesh name. Discovered: the mesh ID, or the cluster and control plane name for standalone control planes.'
-          )
-        }
-      },
       // Not 'name': the console's column management modal treats the id 'name' as a
       // read-only always-on column, which would make this hidden column untoggleable.
       id: 'meshName',
       sort: (data: FleetMeshItem[], dir: string) => sortWithComparator(data, dir, compareMeshName)
     },
     {
-      title: t('Namespace'),
+      ...headerWithTooltip(
+        t('Namespace'),
+        t('The namespace of the MultiClusterMesh resource on the hub. Discovered meshes are not attached to one.')
+      ),
       additional: true,
-      props: {
-        info: {
-          tooltip: t(
-            'The namespace of the MultiClusterMesh resource on the hub. Discovered meshes are not attached to one.'
-          )
-        }
-      },
       id: 'namespace',
       sort: (data: FleetMeshItem[], dir: string) => sortWithComparator(data, dir, compareMeshNamespace)
     },
     {
-      title: t('Placement'),
-      props: {
-        info: {
-          tooltip: t(
-            'The ACM Placement that selects the member clusters of this managed mesh. Links to the Placement detail page.'
-          )
-        }
-      },
+      ...headerWithTooltip(
+        t('Placement'),
+        t(
+          'The ACM Placement that selects the member clusters of this managed mesh. Links to the Placement detail page.'
+        )
+      ),
       id: 'placement',
       sort: (data: FleetMeshItem[], dir: string) => sortWithComparator(data, dir, compareMeshPlacement)
     },
     {
-      title: t('Clusters'),
-      props: {
-        info: {
-          tooltip: t('Managed: clusters in MultiClusterMesh status. Discovered: clusters with observed control planes.')
-        }
-      },
+      ...headerWithTooltip(
+        t('Clusters'),
+        t('Managed: clusters in MultiClusterMesh status. Discovered: clusters with observed control planes.')
+      ),
       id: 'clusters',
       sort: (data: FleetMeshItem[], dir: string) => sortWithComparator(data, dir, compareMeshClusterCount)
     },
     {
-      title: t('Operator'),
-      props: {
-        info: {
-          tooltip: t(
-            'Clusters with the OSSM operator installed, of the clusters in MultiClusterMesh status. To filter by this column, select Operator in the filter dropdown and type installed, missing, or unknown.'
-          )
-        }
-      },
+      ...headerWithTooltip(
+        t('Operator'),
+        t(
+          'Clusters with the OSSM operator installed, of the clusters in MultiClusterMesh status. To filter by this column, select Operator in the filter dropdown and type installed, missing, or unknown.'
+        )
+      ),
       id: 'operator',
       // Not sortWithComparator: meshes without operator data must sort last in
       // both directions, so the has-data key ignores the direction while the
@@ -175,24 +158,20 @@ function buildColumns(
       }
     },
     {
-      title: t('Trust'),
-      props: {
-        info: {
-          tooltip: t('Whether CA trust distribution is configured for the mesh through a cert-manager issuer.')
-        }
-      },
+      ...headerWithTooltip(
+        t('Trust'),
+        t('Whether CA trust distribution is configured for the mesh through a cert-manager issuer.')
+      ),
       id: 'trust',
       sort: (data: FleetMeshItem[], dir: string) => sortWithComparator(data, dir, compareMeshTrust)
     },
     {
-      title: t('Status'),
-      props: {
-        info: {
-          tooltip: t(
-            "Managed: the MultiClusterMesh readiness, degraded by unhealthy member control planes. Discovered: the combined health of the mesh's control planes."
-          )
-        }
-      },
+      ...headerWithTooltip(
+        t('Status'),
+        t(
+          "Managed: the MultiClusterMesh readiness, degraded by unhealthy member control planes. Discovered: the combined health of the mesh's control planes."
+        )
+      ),
       id: 'status',
       sort: (data: FleetMeshItem[], dir: string) => sortWithComparator(data, dir, compareMeshStatusRank)
     }

@@ -4,6 +4,7 @@ import { Tooltip } from '@patternfly/react-core';
 import type { K8sCondition } from '../types/common';
 import { statusIcon } from '../utils/statusIcon';
 import { useKialiTranslation } from 'utils/I18nUtils';
+import { HelpHint } from './HelpHint';
 
 interface ConditionsTableProps {
   conditions: K8sCondition[];
@@ -17,27 +18,37 @@ export const ConditionsTable: FC<ConditionsTableProps> = ({ conditions }) => {
         <tr className="pf-v6-c-table__tr">
           <th className="pf-v6-c-table__th" scope="col">
             <Tooltip content={t('The type of condition reported by the mesh controller.')}>
-              <span>{t('Type')}</span>
+              <span>
+                {t('Type')} <HelpHint />
+              </span>
             </Tooltip>
           </th>
           <th className="pf-v6-c-table__th" scope="col">
             <Tooltip content={t('The condition status: True, False, or Unknown.')}>
-              <span>{t('Status')}</span>
+              <span>
+                {t('Status')} <HelpHint />
+              </span>
             </Tooltip>
           </th>
           <th className="pf-v6-c-table__th" scope="col">
             <Tooltip content={t('A machine-readable reason code for the condition.')}>
-              <span>{t('Reason')}</span>
+              <span>
+                {t('Reason')} <HelpHint />
+              </span>
             </Tooltip>
           </th>
           <th className="pf-v6-c-table__th" scope="col">
             <Tooltip content={t('A human-readable message explaining the condition.')}>
-              <span>{t('Message')}</span>
+              <span>
+                {t('Message')} <HelpHint />
+              </span>
             </Tooltip>
           </th>
           <th className="pf-v6-c-table__th" scope="col">
             <Tooltip content={t('When the condition last changed status.')}>
-              <span>{t('Last Transition')}</span>
+              <span>
+                {t('Last Transition')} <HelpHint />
+              </span>
             </Tooltip>
           </th>
         </tr>
