@@ -513,13 +513,13 @@ hack/update-version-string.sh v2.27.0
 1. Create the page component in `plugin/src/fleet-mesh/components/` (functional `React.FC`, default export)
 2. Register the route in `plugin/src/fleet-mesh/fleet-mesh-extensions.ts` and add a module entry in `fleet-mesh-modules.ts`
 3. Add `data-test` attributes on key elements for E2E tests
-4. Add i18n strings (extracted to `plugin/src/openshift/locales/` via `yarn i18n`)
+4. Add i18n strings (run `make i18n`; catalogs live under `plugin/src/openshift/locales/`)
 
 **Istios/Kialis menus** (`plugin/src/lite/`):
 
 1. Create the page component under `plugin/src/lite/`
 2. Register the route in `plugin/src/lite/lite-extensions.ts` and add a module entry in `lite-modules.ts`
-3. Add i18n strings (extracted to `plugin/src/openshift/locales/` via `yarn i18n`)
+3. Add i18n strings (run `make i18n`; catalogs live under `plugin/src/openshift/locales/`)
 
 ### Adding a New Component
 
@@ -582,8 +582,13 @@ import { t } from 'i18next';
 ```
 
 - OSSMC translations (including strings from openshift, fleet-mesh, and lite code): `plugin/src/openshift/locales/`
-- Kiali translations: `plugin/src/kiali/locales/` (vendored)
-- Extract new strings: `cd plugin && yarn i18n`
+- Kiali translations: `plugin/src/kiali/locales/` (vendored from kiali/kiali `frontend/public/locales/` on sync)
+- English catalogs under `locales/en/` are generated locally for reference and are gitignored; commit translated catalogs only.
+
+**When to regenerate catalogs:** Translation files are **not** updated during `yarn start`, `yarn build`, pre-commit, or container image builds (aligned with [kiali/kiali](https://github.com/kiali/kiali) after [#10635](https://github.com/kiali/kiali/pull/10635)). Run the parser manually when adding or changing `t()` strings, before release, or after syncing Kiali frontend sources:
+
+- `make i18n` from the repository root, or
+- `cd plugin && yarn i18n` (`yarn i18n:kiali` / `yarn i18n:openshift` for a single tree)
 
 ---
 
@@ -698,7 +703,7 @@ If `plugin/src/kiali/`, `plugin/cypress/integration/kiali/`, or the vendored sub
 | Format | `cd plugin && yarn prettier` |
 | Type check | `make typecheck` (or: `cd plugin && yarn tsc --noEmit`) |
 | Unit tests | `make test` (or: `cd plugin && yarn test`) |
-| Extract i18n strings | `cd plugin && yarn i18n` |
+| Extract i18n strings | `make i18n` (or `cd plugin && yarn i18n`) |
 | Playwright (headless, core-1 + core-2) | `cd plugin && yarn playwright:run` |
 | Playwright (interactive UI mode) | `cd plugin && yarn playwright:ui` |
 | Playwright (single test) | `cd plugin && yarn playwright:test --grep "<test name>"` |
@@ -777,7 +782,7 @@ Before submitting a PR, verify:
 1. **Lint passes**: `cd plugin && yarn lint` reports no errors
 2. **Build succeeds**: `cd plugin && yarn build` completes without errors
 3. **Vendored code is untouched**: No modifications inside `plugin/src/kiali/`, `plugin/cypress/integration/kiali/`, or the vendored subdirectories of `plugin/e2e/` (`tests/`, `pages/`, `utils/`, `fixtures/`)
-4. **New strings are extracted**: If you added user-facing text, run `yarn i18n`
+4. **New strings are extracted**: If you added user-facing text, run `make i18n` and commit updated locale JSON
 5. **E2E selectors use `data-test`**: Not CSS classes or DOM structure. New e2e tests are Playwright tests in `plugin/e2e/ossmc/` — never new Cypress tests
 6. **No `var` declarations**: Use `const` or `let`
 7. **Export conventions**: Default exports only for page components (SDK requirement); named exports everywhere else
