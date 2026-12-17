@@ -13,6 +13,11 @@ PLUGIN_QUAY_TAG ?= ${PLUGIN_QUAY_NAME}:${PLUGIN_CONTAINER_VERSION}
 # The namespace where the plugin will be deployed
 PLUGIN_NAMESPACE ?= ossmconsole
 
+.PHONY: i18n
+## i18n: Generate plugin translation catalogs (Kiali vendored + OSSMC-owned strings)
+i18n:
+	cd ${PLUGIN_DIR} && yarn i18n
+
 ## clean-plugin: Delete generated code.
 clean-plugin:
 	@rm -rf ${PLUGIN_DIR}/node_modules
