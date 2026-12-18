@@ -3,5 +3,5 @@
 Copy of Kiali frontend source code
 Kiali frontend source originated from:
 * git ref:    v2.17
-* git commit: 1afb8fe53f74a2e226d7540c7e0473240515b30b
-* GitHub URL: https://github.com/kiali/kiali/tree/1afb8fe53f74a2e226d7540c7e0473240515b30b/frontend/src
+* git commit: fb26b104e461ca7b351adf58c3954ad1aecadd59
+* GitHub URL: https://github.com/kiali/kiali/tree/fb26b104e461ca7b351adf58c3954ad1aecadd59/frontend/src
