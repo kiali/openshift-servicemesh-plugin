@@ -463,7 +463,7 @@ hack/copy-frontend-src-to-ossmc.sh
 hack/copy-frontend-src-to-ossmc.sh --source-ref v2.25.0
 ```
 
-This copies `frontend/src` → `plugin/src/kiali/` (excluding `__tests__/` and `test-utils/`, since OSSMC does not run vendored Kiali unit tests), locales, Cypress tests → `plugin/cypress/integration/kiali/`, and the Playwright e2e tree → `plugin/e2e/` (rewriting a few kiali-isms for this repo; the OSSMC-owned `ossmc/` and `global-setup/` directories are not overwritten).
+This copies `frontend/src` → `plugin/src/kiali/` (excluding `__tests__/`, `__mocks__/`, and `test-utils/`, since OSSMC does not run vendored Kiali unit tests; `mocks/` for MSW is kept), locales, Cypress tests → `plugin/cypress/integration/kiali/`, and the Playwright e2e tree → `plugin/e2e/` (rewriting a few kiali-isms for this repo; the OSSMC-owned `ossmc/` and `global-setup/` directories are not overwritten).
 
 ### Version Bumping
 
