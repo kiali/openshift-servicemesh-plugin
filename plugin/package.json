@@ -163,6 +163,7 @@
     "webpack-dev-server": "^5.2.7"
   },
   "resolutions": {
+    "diff": "10.0.1",
     "@patternfly/react-code-editor": "~6.7.0",
     "@patternfly/react-core": "~6.7.0",
     "@patternfly/react-icons": "~6.7.0",
