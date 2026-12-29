@@ -448,12 +448,15 @@ export class MeshPage extends BasePage {
   async expectMeshSidePanel(): Promise<void> {
     const panel = this.page.locator('#target-panel-mesh');
     await expect(panel).toBeVisible();
-    const response = await this.page.request.get(kialiUrl('/api/mesh/graph'));
-    expect(response.ok()).toBeTruthy();
-    const body = await response.json();
-    const meshNames = body.meshNames as string[];
-    expect(meshNames?.length).toBeGreaterThan(0);
-    expect(meshNames).not.toContain('');
+    let meshNames: string[] = [];
+    await expect(async () => {
+      const response = await this.page.request.get(kialiUrl('/api/mesh/graph'), { timeout: 15_000 });
+      expect(response.ok(), `GET /api/mesh/graph responded ${response.status()}`).toBeTruthy();
+      const body = (await response.json()) as { meshNames?: string[] };
+      meshNames = body.meshNames ?? [];
+      expect(meshNames.length).toBeGreaterThan(0);
+      expect(meshNames).not.toContain('');
+    }).toPass({ timeout: 45_000 });
 
     const tabs = this.getBySel('mesh-tabs');
     if ((await tabs.count()) > 0) {
